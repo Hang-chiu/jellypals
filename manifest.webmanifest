@@ -1,0 +1,14 @@
+{
+  "name": "果凍萌寵 Jelly Pals",
+  "short_name": "果凍萌寵",
+  "description": "純限步策略 × 軟萌 3D 果凍動物三消樂園（200 關）",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#260a3c",
+  "theme_color": "#381054",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
