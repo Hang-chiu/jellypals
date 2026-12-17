@@ -5,6 +5,7 @@
            '1'~'5' 糖霜層  'L' 甘草糖鎖  'M' 糖鎖+果凍  'C' 巧克力
    ============================================================ */
 import { W, H, N, mulberry32 } from './engine.js';
+import { TUNED_LEVELS } from './levels_tuned.js';
 
 export const TOTAL_LEVELS = 200;
 
@@ -88,14 +89,15 @@ export function shapeGrid(name) {
 const SHAPE_NAMES = ['full', 'corners', 'diamond', 'cross', 'u_cut', 'bridge', 'frame', 'heart', 'twin', 'hourglass', 'octagon', 'crown'];
 
 const MILESTONE_TIPS = {
-  1:  '歡迎來到果凍萌寵！4 連消造條紋、T/L 形造包裝、2×2 方塊造果凍魚！',
+  1:  '歡迎來到果凍萌寵！4 連消造條紋、T/L 形造包裝、5 連造彩虹球！',
   3:  '紫色果凍層：在果凍上方消除或炸裂，把果凍全部清光！',
   11: '鮮奶油糖霜登場：在糖霜旁消除即可一層層剝落，小心它會擋住糖果喔！',
   21: '掉落櫻桃關：把櫻桃送到棋盤最底端的綠色箭頭出口！',
+  25: '新解鎖！湊出 2×2 四格方塊可生成「果凍魚」，自動飛擊關鍵目標！',
   31: '甘草糖鎖解鎖：被鎖住的萌寵不能移動，配對消除就能敲開鐵鎖！',
   45: '黑巧克力登場：如果這一步沒清到巧克力，它就會偷偷長出一格！',
   61: '雙目標關卡開始！同時兼顧兩個過關條件，善用雙特殊糖合體！',
-  81: '6 色萌寵＋多層厚糖霜挑戰！多在下方製造連鎖與彩球組合！',
+  81: '高階戰略關卡！巧用彩球＋條紋或雙包裝合體，輕鬆清場翻盤！',
 };
 
 function placeCluster(arr, openCells, rng, count, symFn) {
@@ -108,59 +110,53 @@ function placeCluster(arr, openCells, rng, count, symFn) {
   }
 }
 
-export function getLevel(id) {
+export function buildBaseLevel(id) {
   const lv = Math.max(1, Math.min(TOTAL_LEVELS, id | 0));
   const rng = mulberry32((lv * 9176 + 1337) >>> 0);
   const ch = getChapter(lv);
   const boss = lv % 20 === 0;
   const hard = !boss && (lv % 10 === 5 || lv % 10 === 0);
 
-  // 棋盤形狀（前 8 關全滿格暖身，之後循序漸進切換 12 種造型）
   const shape = lv <= 8 ? 'full' : SHAPE_NAMES[(lv + Math.floor(lv / 7)) % (lv < 40 ? 5 : SHAPE_NAMES.length)];
   const mask = shapeGrid(shape);
   const openCells = [];
   for (let i = 0; i < N; i++) if (mask[i]) openCells.push(i);
 
-  const colors = lv >= 81 ? 6 : 5;
+  // 第 25 關解鎖 2×2 果凍魚；全關卡預設 6 色抑制無腦自走連鎖
+  const fish = lv >= 25;
+  const colors = 6;
   const layout = mask.map((m) => (m ? '.' : 'x'));
-
-  // 依關數階段選擇主／雙目標組合（純限步策略制）
   const goals = [];
-  let moves = 24;
+  let moves = 22;
 
-  // 核心難度曲線（鋸齒波 + 章節遞增）
-  const wave = (lv % 10 === 1 || lv % 10 === 2) ? -2 : (hard ? 2 : boss ? 4 : 0);
-  const baseMoves = Math.round(25 - Math.min(5, lv * 0.025) + wave + (rng() - 0.5) * 4);
-  moves = Math.max(16, Math.min(34, baseMoves));
-
-  const mod = lv % 6;
   const hasDual = lv >= 61 && (lv % 3 === 0 || boss);
+  const cap = (min, max) => Math.min(max, Math.round(min + (lv / TOTAL_LEVELS) * (max - min)));
 
-  if (lv <= 2) {
-    // Lv 1–2：純分數暖身教學
-    const targetScore = lv === 1 ? 1200 : 2000;
-    goals.push({ t: 'score', n: targetScore });
-    moves = lv === 1 ? 20 : 22;
+  if (lv === 1) {
+    goals.push({ t: 'score', n: 5000 });
+    moves = 18;
+  } else if (lv === 2) {
+    goals.push({ t: 'color', c: 0, n: 34 });
+    moves = 20;
   } else if (lv <= 10) {
-    // Lv 3–10：果凍＋收色教學
     if (lv % 2 === 1) {
-      const cnt = Math.min(18, 6 + lv);
+      const cnt = Math.min(24, 12 + lv);
       placeCluster(layout, openCells.filter((i) => Math.floor(i / W) >= 2), rng, cnt, (arr, i) => {
         if (arr[i] !== '.') return 0;
-        arr[i] = (lv >= 8 && rng() < 0.35) ? 'J' : 'j';
+        arr[i] = (lv >= 7 && rng() < 0.35) ? 'J' : 'j';
         return 1;
       });
       goals.push({ t: 'jelly' });
-      moves = 20 + Math.min(6, Math.floor(lv / 2));
+      moves = 22;
     } else {
       const c = (lv / 2) % colors;
-      goals.push({ t: 'color', c, n: 16 + lv * 2 });
-      moves = 22;
+      goals.push({ t: 'color', c, n: 32 + lv * 2 });
+      moves = 21;
     }
   } else if (lv <= 20) {
-    // Lv 11–20：引入 1–2 層鮮奶油糖霜
+    const mod = lv % 6;
     if (mod === 1 || mod === 4) {
-      const fCnt = 8 + Math.floor((lv - 10) * 0.8);
+      const fCnt = 10 + Math.floor((lv - 10) * 0.7);
       placeCluster(layout, openCells.filter((i) => Math.floor(i / W) >= 2 && Math.floor(i / W) <= 6), rng, fCnt, (arr, i) => {
         if (arr[i] !== '.') return 0;
         arr[i] = (lv >= 15 && rng() < 0.4) ? '2' : '1';
@@ -169,17 +165,17 @@ export function getLevel(id) {
       goals.push({ t: 'frost' });
       moves = 24;
     } else {
-      const jCnt = 14 + Math.floor((lv - 10) * 1.1);
+      const jCnt = 16 + Math.floor((lv - 10) * 0.9);
       placeCluster(layout, openCells.filter((i) => Math.floor(i / W) >= 2), rng, jCnt, (arr, i) => {
         if (arr[i] !== '.') return 0;
         arr[i] = rng() < 0.45 ? 'J' : 'j';
         return 1;
       });
       goals.push({ t: 'jelly' });
-      moves = 25;
+      moves = 24;
     }
   } else {
-    // Lv 21–200：全機制輪替與雙目標組合
+    const mod = lv % 6;
     const pickMode = (lv === 21) ? 'ingr'
       : (lv === 31) ? 'lock'
       : (lv === 45) ? 'choco'
@@ -190,65 +186,60 @@ export function getLevel(id) {
       : (mod === 4) ? (lv >= 45 ? 'choco' : 'frost')
       : 'color';
 
-    const cap = (min, max) => Math.min(max, Math.round(min + (lv / TOTAL_LEVELS) * (max - min)));
-
     if (pickMode === 'jelly') {
-      const jCnt = cap(16, 36);
+      const jCnt = hasDual ? cap(12, 20) : cap(16, 26);
       placeCluster(layout, openCells.filter((i) => Math.floor(i / W) >= 1), rng, jCnt, (arr, i) => {
         if (arr[i] !== '.') return 0;
-        arr[i] = (lv >= 35 && rng() < Math.min(0.75, 0.25 + lv * 0.003)) ? 'J' : 'j';
+        arr[i] = (lv >= 35 && rng() < (hasDual ? 0.35 : 0.50)) ? 'J' : 'j';
         return 1;
       });
-      // 加入少許糖霜增加立體障礙趣味
-      const sideFrost = cap(3, 10);
+      const sideFrost = hasDual ? cap(4, 8) : cap(3, 6);
       placeCluster(layout, openCells.filter((i) => Math.floor(i / W) >= 3 && Math.floor(i / W) <= 5), rng, sideFrost, (arr, i) => {
         if (arr[i] !== '.') return 0;
-        arr[i] = lv >= 100 && rng() < 0.4 ? '3' : '2';
+        arr[i] = (lv >= 120 && rng() < 0.35) ? '2' : '1';
         return 1;
       });
       goals.push({ t: 'jelly' });
       if (hasDual) goals.push({ t: 'frost' });
-      moves = cap(24, 30) + (boss ? 2 : 0);
+      moves = cap(24, 30);
     } else if (pickMode === 'frost') {
-      const fCnt = cap(12, 26);
-      const maxL = lv >= 130 ? 4 : lv >= 75 ? 3 : 2;
+      const fCnt = hasDual ? cap(10, 18) : cap(12, 22);
+      const maxL = lv >= 140 ? 3 : 2;
       placeCluster(layout, openCells.filter((i) => Math.floor(i / W) >= 2 && Math.floor(i / W) <= 7), rng, fCnt, (arr, i) => {
         if (arr[i] !== '.') return 0;
-        const layer = 1 + Math.floor(rng() * maxL);
-        arr[i] = String(layer);
+        arr[i] = String(1 + Math.floor(rng() * maxL));
         return 1;
       });
       goals.push({ t: 'frost' });
-      if (hasDual) goals.push({ t: 'color', c: (lv * 3) % colors, n: cap(28, 52) });
-      moves = cap(24, 30) + (boss ? 2 : 0);
+      if (hasDual) goals.push({ t: 'color', c: (lv * 3) % colors, n: cap(24, 38) });
+      moves = cap(24, 29);
     } else if (pickMode === 'ingr') {
-      const iCnt = Math.min(5, 2 + Math.floor(lv / 55));
-      // 中下段擺適量障礙讓水果路徑更有巧思（絕不封死整列）
-      const obsCnt = cap(4, 10);
+      const iCnt = Math.min(4, 3 + Math.floor(lv / 110));
+      const obsCnt = cap(4, 8);
       placeCluster(layout, openCells.filter((i) => {
         const r = Math.floor(i / W), c = i % W;
         return r >= 3 && r <= 6 && (c % 2 === 1);
       }), rng, obsCnt, (arr, i) => {
         if (arr[i] !== '.') return 0;
-        arr[i] = lv >= 90 ? '2' : '1';
+        arr[i] = lv >= 120 ? '2' : '1';
         return 1;
       });
       goals.push({ t: 'ingr', n: iCnt });
-      if (hasDual) goals.push({ t: 'color', c: (lv + 1) % colors, n: cap(24, 42) });
-      moves = 23 + iCnt * 2 + (boss ? 2 : 0);
+      if (hasDual) goals.push({ t: 'color', c: (lv + 1) % colors, n: cap(24, 36) });
+      moves = 23 + iCnt * 2;
     } else if (pickMode === 'lock') {
-      const lCnt = cap(8, 22);
+      const lCnt = hasDual ? cap(8, 15) : cap(10, 20);
       placeCluster(layout, openCells.filter((i) => Math.floor(i / W) >= 2), rng, lCnt, (arr, i) => {
         if (arr[i] !== '.') return 0;
-        arr[i] = (lv >= 70 && rng() < 0.4) ? 'M' : 'L';
+        arr[i] = (lv >= 70 && rng() < 0.35) ? 'M' : 'L';
         return 1;
       });
       goals.push({ t: 'lock' });
       if (hasDual && layout.includes('M')) goals.push({ t: 'jelly' });
-      else if (hasDual) goals.push({ t: 'color', c: (lv + 2) % colors, n: cap(26, 48) });
-      moves = cap(23, 29) + (boss ? 2 : 0);
+      else if (hasDual) goals.push({ t: 'color', c: (lv + 2) % colors, n: cap(24, 38) });
+      moves = cap(23, 29);
     } else if (pickMode === 'choco') {
-      const cCnt = cap(5, 14);
+      const cCnt = hasDual ? cap(6, 10) : cap(7, 12);
       placeCluster(layout, openCells.filter((i) => {
         const r = Math.floor(i / W), c = i % W;
         return r >= 3 && r <= 6 && c >= 2 && c <= 6;
@@ -258,21 +249,20 @@ export function getLevel(id) {
         return 1;
       });
       goals.push({ t: 'choco' });
-      if (hasDual) goals.push({ t: 'color', c: (lv + 4) % colors, n: cap(28, 50) });
-      moves = cap(23, 28) + (boss ? 2 : 0);
+      if (hasDual) goals.push({ t: 'color', c: (lv + 4) % colors, n: cap(24, 38) });
+      moves = cap(23, 28);
     } else {
       const c1 = lv % colors;
-      const n1 = cap(34, 68);
+      const n1 = hasDual ? cap(30, 48) : cap(38, 62);
       goals.push({ t: 'color', c: c1, n: n1 });
       if (hasDual) {
         const c2 = (c1 + 2) % colors;
-        goals.push({ t: 'color', c: c2, n: cap(28, 56) });
+        goals.push({ t: 'color', c: c2, n: cap(26, 44) });
       }
-      moves = cap(22, 27) + (boss ? 2 : 0);
+      moves = cap(22, 27);
     }
   }
 
-  // 安全防呆：任何出現目標卻在 layout 剛好 0 格的情況，保證至少放 4 格或補目標
   const cntCh = (set) => layout.reduce((acc, ch2) => acc + (set.has(ch2) ? 1 : 0), 0);
   if (goals.some((g) => g.t === 'jelly') && cntCh(new Set(['j', 'J', 'M'])) === 0) {
     placeCluster(layout, openCells.slice(18), rng, 8, (arr, i) => (arr[i] === '.' ? (arr[i] = 'j', 1) : 0));
@@ -287,7 +277,6 @@ export function getLevel(id) {
     placeCluster(layout, openCells.slice(20, 60), rng, 5, (arr, i) => (arr[i] === '.' ? (arr[i] = 'C', 1) : 0));
   }
 
-  // 估算合理的 1★ / 2★ / 3★ 分數門檻（會配合 bot 實測與剩餘步數 Sugar Crush 分數校準）
   const baseStar1 = goals[0].t === 'score' ? goals[0].n
     : Math.max(2500, Math.round(moves * 220 + (cntCh(new Set(['j', 'J', 'M'])) * 650) + (goals.some((g) => g.t === 'ingr') ? goals.find((g) => g.t === 'ingr').n * 7000 : 0)));
   const stars = [baseStar1, Math.round(baseStar1 * 1.45), Math.round(baseStar1 * 2.05)];
@@ -299,7 +288,7 @@ export function getLevel(id) {
     name: `${ch.name} #${lv}`,
     moves,
     colors,
-    fish: true,
+    fish,
     ingrMax: lv >= 80 ? 3 : 2,
     shape,
     layout: layout.join(''),
@@ -308,5 +297,19 @@ export function getLevel(id) {
     hard,
     boss,
     tip: MILESTONE_TIPS[lv] || (boss ? `👑 第 ${lv} 關章節魔王挑戰！` : hard ? `⚡ 高難度關卡！善用特殊萌寵合體！` : null),
+  };
+}
+
+export function getLevel(id) {
+  const base = buildBaseLevel(id);
+  const tuned = TUNED_LEVELS[base.id];
+  if (!tuned) return base;
+  return {
+    ...base,
+    layout: tuned.layout ?? base.layout,
+    colors: tuned.colors ?? base.colors,
+    moves: tuned.moves ?? base.moves,
+    goals: tuned.goals ? tuned.goals.map((g) => ({ ...g })) : base.goals,
+    stars: tuned.stars ? [...tuned.stars] : base.stars,
   };
 }

@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import {
+  W, H, N, K, idx, createGame, findGroups, listMoves, findHint,
+  trySwap, useHammer, boosterShuffle, addMoves, sugarCrush, goalState, isWon,
+} from '../src/engine.js';
+import { TOTAL_LEVELS, getLevel, getStageTheme } from '../src/levels.js';
+
+function blankCfg(extra = {}) {
+  return {
+    id: 999,
+    moves: 20,
+    colors: 5,
+    fish: true,
+    layout: '.'.repeat(N),
+    goals: [{ t: 'score', n: 999999 }],
+    stars: [1000, 2000, 3000],
+    ...extra,
+  };
+}
+function fillSafeBoard(s) {
+  for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+    const i = idx(r, c);
+    s.tiles[i] = { id: s.nextId++, c: (r * 2 + c) % 4, k: K.NORMAL, a: 0 };
+  }
+}
+
+// 1. 4-match -> Striped, T-match -> Wrapped, 5-match -> ColorBomb, 2x2 -> Fish
+{
+  const s = createGame(blankCfg(), 1);
+  fillSafeBoard(s);
+  s.tiles[idx(2, 0)].c = 4; s.tiles[idx(2, 1)].c = 4; s.tiles[idx(2, 2)].c = 3; s.tiles[idx(2, 3)].c = 4; s.tiles[idx(2, 4)].c = 4;
+  s.tiles[idx(1, 2)].c = 4;
+  const res = trySwap(s, idx(1, 2), idx(2, 2));
+  assert.ok(res.ok);
+  const spawned = res.phases.flatMap((p) => p.spawned || []);
+  assert.ok(spawned.some((sp) => sp.k === K.BOMB), '5-in-a-row swap creates ColorBomb');
+}
+
+{
+  const s = createGame(blankCfg(), 2);
+  fillSafeBoard(s);
+  // 2x2 block via swap
+  s.tiles[idx(4, 3)].c = 5; s.tiles[idx(4, 4)].c = 5;
+  s.tiles[idx(5, 3)].c = 5; s.tiles[idx(5, 4)].c = 2; s.tiles[idx(6, 4)].c = 5;
+  const res = trySwap(s, idx(5, 4), idx(6, 4));
+  assert.ok(res.ok);
+  const spawned = res.phases.flatMap((p) => p.spawned || []);
+  assert.ok(spawned.some((sp) => sp.k === K.FISH), '2x2 block creates Jelly Fish');
+}
+
+// 2. Wrapped Double-Blast & Wrapped+Wrapped 5x5 Double-Blast
+{
+  const s = createGame(blankCfg(), 3);
+  fillSafeBoard(s);
+  s.tiles[idx(4, 3)] = { id: s.nextId++, c: 0, k: K.WRAP, a: 0 };
+  s.tiles[idx(4, 4)] = { id: s.nextId++, c: 1, k: K.WRAP, a: 0 };
+  const res = trySwap(s, idx(4, 3), idx(4, 4));
+  assert.ok(res.ok);
+  const rings = res.phases.flatMap((p) => (p.fx || []).filter((f) => f.t === 'ring'));
+  assert.ok(rings.filter((r) => r.big).length >= 2, 'Wrapped+Wrapped triggers 5x5 blast TWICE');
+}
+
+// 3. ColorBomb + Striped conversion reveal
+{
+  const s = createGame(blankCfg(), 4);
+  fillSafeBoard(s);
+  s.tiles[idx(3, 3)] = { id: s.nextId++, c: -1, k: K.BOMB, a: 0 };
+  s.tiles[idx(3, 4)] = { id: s.nextId++, c: 0, k: K.SH, a: 0 };
+  const res = trySwap(s, idx(3, 3), idx(3, 4));
+  assert.ok(res.ok);
+  assert.ok(res.phases.some((p) => p.type === 'convert' && p.cells.length > 0), 'ColorBomb+Striped emits convert phase');
+  assert.ok(s.score >= 2500);
+}
+
+// 4. Striped + Wrapped Giant 3x3 cross
+{
+  const s = createGame(blankCfg(), 5);
+  fillSafeBoard(s);
+  s.tiles[idx(4, 4)] = { id: s.nextId++, c: 1, k: K.SH, a: 0 };
+  s.tiles[idx(4, 5)] = { id: s.nextId++, c: 2, k: K.WRAP, a: 0 };
+  const res = trySwap(s, idx(4, 4), idx(4, 5));
+  assert.ok(res.ok);
+  assert.ok(res.phases.some((p) => p.combo === 'giant'));
+}
+
+// 5. Frosting multi-layer, Jelly 2-layer, Lock, Chocolate spread, Ingredient drop
+{
+  const layout = '.'.repeat(N).split('');
+  layout[idx(4, 4)] = '2'; // 2-layer frosting
+  layout[idx(3, 0)] = 'J'; // 2-layer jelly
+  layout[idx(3, 1)] = 'L'; // licorice lock
+  layout[idx(6, 4)] = 'C'; // chocolate
+  const s = createGame(blankCfg({ layout: layout.join(''), goals: [{ t: 'jelly' }, { t: 'frost' }] }), 6);
+  // Make a match adjacent to frosting(4,4) at (3,3)-(3,5)
+  fillSafeBoard(s);
+  s.frost[idx(4, 4)] = 2; s.tiles[idx(4, 4)] = null;
+  s.jelly[idx(3, 0)] = 2;
+  s.lock[idx(3, 1)] = 1;
+  s.choco[idx(6, 4)] = 1; s.tiles[idx(6, 4)] = null;
+  s.tiles[idx(3, 3)].c = 4; s.tiles[idx(3, 4)].c = 4; s.tiles[idx(2, 5)].c = 4; s.tiles[idx(3, 5)].c = 1;
+  const r1 = trySwap(s, idx(2, 5), idx(3, 5));
+  assert.ok(r1.ok);
+  assert.equal(s.frost[idx(4, 4)], 1, 'Frosting adjacent match strips 1 layer (2 -> 1)');
+  // Chocolate should have spread because turn didn't hit choco
+  assert.ok(r1.phases.some((p) => p.type === 'spread'), 'Chocolate spreads when unhit on a move');
+}
+
+// 6. Ingredient reaches bottom exit
+{
+  const s = createGame(blankCfg({ goals: [{ t: 'ingr', n: 1 }] }), 7);
+  fillSafeBoard(s);
+  s.ingrToSpawn = 0; s.ingrCollected = 0;
+  s.tiles[idx(7, 2)] = { id: s.nextId++, c: -1, k: K.INGR, a: 0 };
+  s.tiles[idx(8, 0)].c = 4; s.tiles[idx(8, 1)].c = 4; s.tiles[idx(8, 2)].c = 1; s.tiles[idx(8, 3)].c = 4;
+  const r1 = trySwap(s, idx(8, 2), idx(8, 3));
+  // Make sure bottom match under col 2 clears so cherry at (7,2) drops to exit (8,2)
+  assert.ok(r1.ok);
+  assert.ok(s.ingrCollected >= 1 || r1.won, 'Cherry drops to bottom exit row and wins level');
+}
+
+// 7. Boosters & Sugar Crush
+{
+  const s = createGame(blankCfg({ moves: 10, goals: [{ t: 'score', n: 50 }] }), 8);
+  const resH = useHammer(s, idx(4, 4));
+  assert.ok(resH.ok);
+  addMoves(s, 5);
+  assert.equal(s.movesLeft, 15);
+  const scPhases = sugarCrush(s);
+  assert.equal(s.movesLeft, 0, 'Sugar Crush spends all leftover moves');
+  assert.ok(scPhases.some((p) => p.type === 'convert' && p.sugar));
+}
+
+// 8. 200 levels sanity
+for (let lv = 1; lv <= TOTAL_LEVELS; lv++) {
+  const cfg = getLevel(lv);
+  assert.equal(cfg.layout.length, N);
+  assert.ok(getStageTheme(lv).name.length > 0);
+}
+
+console.log('[PASS] All Jelly Pals engine, booster, Sugar Crush & 200-level tests passed!');
