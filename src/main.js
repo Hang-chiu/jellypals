@@ -416,7 +416,7 @@ async function applyBooster(id) {
 /* ---------- 世界地圖慣性滑動 ---------- */
 const MAP_STEP = 88;
 let mapScroll = 0, mapVel = 0, mapSamples = [];
-const mapTopPad = () => SAFE.top + 108;
+const mapTopPad = () => SAFE.top + 162;
 const mapMinScroll = () => Math.min(0, H - (mapTopPad() + (TOTAL_LEVELS - 1) * MAP_STEP + 150 + SAFE.bottom));
 const mapNodeX = (lv) => W / 2 + Math.sin(lv * 0.92) * Math.min(92, W * 0.22);
 const mapNodeY = (lv) => mapTopPad() + (lv - 1) * MAP_STEP + mapScroll;
@@ -462,7 +462,7 @@ function getButtons() {
       list.push({ id: 'resume', x: cx - 110, y: H * 0.40, w: 220, h: 54, label: '繼續遊戲', primary: true });
       list.push({ id: 'retry',  x: cx - 110, y: H * 0.40 + 66, w: 220, h: 48, label: '重新開始' });
       list.push({ id: 'tomap',  x: cx - 110, y: H * 0.40 + 124, w: 220, h: 48, label: '回地圖' });
-    } else {
+    } else if (!sugarActive) {
       const bw = Math.min(82, (Math.min(W, 430) - 24) / 4);
       const bx0 = (W - bw * 4) / 2, by = H - SAFE.bottom - 62;
       BOOSTERS_DEF.forEach((bm, k) => {
@@ -779,7 +779,7 @@ function drawBoard() {
 }
 
 function drawHUD() {
-  const top = SAFE.top + 8, barW = boardPx - 78, barX = boardX + 68;
+  const top = SAFE.top + 8, barX = boardX + 68, barW = Math.max(120, boardPx - 116);
   // 左側大步數圓章（低步數 <=5 閃爍提醒）
   const low = game.movesLeft <= 5;
   const mx = boardX + 30, my = top + 34, mr = 29;
@@ -795,11 +795,11 @@ function drawHUD() {
   ctx.font = 'bold 24px sans-serif'; ctx.fillText(String(game.movesLeft), mx, my - 4);
   ctx.font = "bold 10px -apple-system, 'PingFang TC', sans-serif"; ctx.fillText('步數', mx, my + 16);
 
-  // 右上第幾關 + 分數
+  // 右上第幾關 + 分數（為右上角暫停鈕留足間距）
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = "bold 15px -apple-system, 'PingFang TC', sans-serif";
   ctx.fillText(`${game.cfg.boss ? '👑 ' : game.cfg.hard ? '⚡ ' : ''}第 ${curLevelId} 關`, barX, top + 12);
-  ctx.textAlign = 'right'; ctx.font = 'bold 18px sans-serif';
-  ctx.fillText(game.score.toLocaleString(), boardX + boardPx - 44, top + 12);
+  ctx.textAlign = 'right'; ctx.font = 'bold 17px sans-serif';
+  ctx.fillText(game.score.toLocaleString(), barX + barW, top + 12);
 
   // 三星進度條（含即時釘標與冰藍 Sugar Star）
   const st = game.cfg.stars || [1000, 2000, 3000];
@@ -846,8 +846,12 @@ function drawHUD() {
   }
   if (sugarActive) {
     ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = "bold 13px -apple-system, 'PingFang TC', sans-serif";
-    ctx.textAlign = 'center'; ctx.fillText('點一下螢幕可加速跳過演出 ▶', W / 2, H - SAFE.bottom - 24);
+    roundRectPath(ctx, W / 2 - 125, H - SAFE.bottom - 50, 250, 32, 16);
+    ctx.fillStyle = 'rgba(26, 8, 44, 0.78)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,215,90,0.65)'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = '#ffe98a'; ctx.font = "bold 13px -apple-system, 'PingFang TC', sans-serif";
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('點一下螢幕可加速跳過演出 ▶', W / 2, H - SAFE.bottom - 34);
     ctx.restore();
   }
 }
@@ -935,7 +939,7 @@ function drawMenu() {
   for (let c = 0; c < 6; c++) {
     const px = W / 2 + (c - 2.5) * (span / 6);
     const py = rowY + Math.sin(clock * 0.004 + c * 0.8) * 6;
-    drawPalTile(ctx, px, py, Math.min(26, span / 14), c, c === 0 ? K.WRAP : K.NORMAL);
+    drawPalTile(ctx, px, py, Math.min(26, span / 14), c, K.NORMAL);
   }
   drawMascot(ctx, W / 2, rowY + 62, 74, clock, 'idle');
 
@@ -952,6 +956,11 @@ function drawMap() {
 
   const minLv = clamp(Math.floor((-mapScroll - mapTopPad() - 80) / MAP_STEP) + 1, 1, TOTAL_LEVELS);
   const maxLv = clamp(Math.ceil((H - mapScroll - mapTopPad() + 80) / MAP_STEP) + 1, 1, TOTAL_LEVELS);
+  const headerH = SAFE.top + 98;
+
+  // 裁切至頂欄下方，避免捲動路徑與節點遮擋/穿過頂欄文字
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, headerH, W, H - headerH); ctx.clip();
 
   // 粉白彎道小路
   ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -967,11 +976,11 @@ function drawMap() {
     const cfg = getLevel(lv);
     if ((lv - 1) % 20 === 0) {
       const cObj = getChapter(lv);
-      roundRectPath(ctx, W / 2 - 120, y - 54, 240, 24, 12);
-      ctx.fillStyle = 'rgba(30,10,48,0.75)'; ctx.fill();
+      roundRectPath(ctx, W / 2 - 120, y - 56, 240, 24, 12);
+      ctx.fillStyle = 'rgba(30,10,48,0.78)'; ctx.fill();
       ctx.fillStyle = '#ffe98a'; ctx.font = "bold 12px -apple-system, 'PingFang TC', sans-serif";
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`${cObj.icon} 第 ${cObj.id} 章 · ${cObj.name}`, W / 2, y - 42);
+      ctx.fillText(`${cObj.icon} 第 ${cObj.id} 章 · ${cObj.name}`, W / 2, y - 44);
     }
     ctx.save();
     ctx.beginPath(); ctx.arc(x, y, 24, 0, TAU);
@@ -988,15 +997,18 @@ function drawMap() {
     }
     ctx.restore();
   }
+  ctx.restore();
 
-  const hb = ctx.createLinearGradient(0, 0, 0, SAFE.top + 96);
-  hb.addColorStop(0, 'rgba(36,12,60,0.92)'); hb.addColorStop(1, 'rgba(36,12,60,0)');
-  ctx.fillStyle = hb; ctx.fillRect(0, 0, W, SAFE.top + 96);
-  ctx.fillStyle = '#fff'; ctx.font = "bold 17px -apple-system, 'PingFang TC', sans-serif";
+  // 實心柔暗頂欄（與兩側按鈕留出寬裕間距）
+  const hb = ctx.createLinearGradient(0, 0, 0, headerH);
+  hb.addColorStop(0, 'rgba(34,10,58,0.96)'); hb.addColorStop(1, 'rgba(46,16,74,0.88)');
+  ctx.fillStyle = hb; ctx.fillRect(0, 0, W, headerH);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(0, headerH - 1, W, 1);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(`${ch.icon} 第 ${ch.id} 章 · ${ch.name}`, W / 2, SAFE.top + 28);
-  ctx.fillStyle = '#ffe98a'; ctx.font = 'bold 12px sans-serif';
-  ctx.fillText(`★ ${totalStars()} / ${TOTAL_LEVELS * 3}`, W / 2, SAFE.top + 68);
+  ctx.fillStyle = '#ffe98a'; ctx.font = 'bold 14px sans-serif';
+  ctx.fillText(`★ ${totalStars()} / ${TOTAL_LEVELS * 3}`, W / 2, SAFE.top + 29);
+  ctx.fillStyle = '#fff'; ctx.font = "bold 13px -apple-system, 'PingFang TC', sans-serif";
+  ctx.fillText(`${ch.icon} 第 ${ch.id} 章 · ${ch.name}`, W / 2, SAFE.top + 72);
   for (const b of getButtons()) drawButton(b);
 }
 
@@ -1042,7 +1054,7 @@ function render() {
   else if (resultModal) drawResultModal();
   else if (paused) {
     ctx.fillStyle = 'rgba(12,4,22,0.55)'; ctx.fillRect(0, 0, W, H);
-    drawGlossyPanel(ctx, W / 2 - 140, H * 0.25, 280, 290, 26);
+    drawGlossyPanel(ctx, W / 2 - 140, H * 0.25, 280, H * 0.15 + 196, 26);
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = "bold 30px -apple-system, 'PingFang TC', sans-serif";
     ctx.fillText('暫停中', W / 2, H * 0.32);
   }

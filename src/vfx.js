@@ -342,12 +342,30 @@ export function createVFX(palette) {
       g.restore();
     }
     if (toast) {
-      const p = toast.t / toast.dur, a = p < 0.15 ? p / 0.15 : p > 0.8 ? (1 - p) / 0.2 : 1;
+      const p = toast.t / toast.dur, a = p < 0.12 ? p / 0.12 : p > 0.82 ? (1 - p) / 0.18 : 1;
       g.save(); g.globalAlpha = clamp01(a);
-      g.font = "bold 20px -apple-system, system-ui, 'PingFang TC', sans-serif";
+      g.font = "bold 15px -apple-system, 'PingFang TC', sans-serif";
+      const maxW = Math.min(W - 36, 320);
+      const lines = [];
+      let line = '';
+      for (const ch of String(toast.txt)) {
+        if (g.measureText(line + ch).width > maxW - 28 && line.length > 0) { lines.push(line); line = ch; }
+        else line += ch;
+      }
+      if (line) lines.push(line);
+      const lh = 22, bh = lines.length * lh + 18;
+      const bw = Math.min(maxW, Math.max(...lines.map((l) => g.measureText(l).width)) + 32);
+      const bx = (W - bw) / 2, by = H * 0.50 - bh / 2;
+      g.fillStyle = 'rgba(30, 10, 48, 0.90)';
+      g.beginPath();
+      const rad = 14;
+      g.moveTo(bx + rad, by); g.arcTo(bx + bw, by, bx + bw, by + bh, rad);
+      g.arcTo(bx + bw, by + bh, bx, by + bh, rad); g.arcTo(bx, by + bh, bx, by, rad); g.arcTo(bx, by, bx + bw, by, rad); g.closePath();
+      g.fill();
+      g.strokeStyle = 'rgba(255, 224, 138, 0.78)'; g.lineWidth = 1.6; g.stroke();
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.lineWidth = 4; g.strokeStyle = 'rgba(40,10,50,0.85)'; g.strokeText(toast.txt, W / 2, H * 0.52);
-      g.fillStyle = '#fff'; g.fillText(toast.txt, W / 2, H * 0.52);
+      g.fillStyle = '#fff5d6';
+      lines.forEach((l, idx) => g.fillText(l, W / 2, by + 9 + lh * (idx + 0.5)));
       g.restore();
     }
     if (confetti) {
