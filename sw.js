@@ -24,6 +24,23 @@ const ASSETS = [
   './audio/vo_5.mp3',
   './audio/vo_6.mp3',
   './audio/vo_sugar_crush.mp3',
+  './audio/sfx_tap.mp3',
+  './audio/sfx_invalid.mp3',
+  './audio/sfx_pop.mp3',
+  './audio/sfx_candy_land.mp3',
+  './audio/sfx_special_create.mp3',
+  './audio/sfx_striped.mp3',
+  './audio/sfx_wrapped.mp3',
+  './audio/sfx_bomb.mp3',
+  './audio/sfx_zap.mp3',
+  './audio/sfx_fish_swim.mp3',
+  './audio/sfx_jelly.mp3',
+  './audio/sfx_frost.mp3',
+  './audio/sfx_choco.mp3',
+  './audio/sfx_star_earn.mp3',
+  './audio/sfx_firework.mp3',
+  './audio/sfx_win.mp3',
+  './audio/sfx_lose.mp3',
 ];
 
 self.addEventListener('install', (e) => {
