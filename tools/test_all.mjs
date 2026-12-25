@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   W, H, N, K, idx, createGame, findGroups, listMoves, findHint,
-  trySwap, useHammer, boosterShuffle, addMoves, sugarCrush, goalState, isWon,
+  trySwap, useHammer, usePalSmash, boosterShuffle, addMoves, sugarCrush, goalState, isWon,
 } from '../src/engine.js';
 import { TOTAL_LEVELS, getLevel, getStageTheme } from '../src/levels.js';
 
@@ -130,7 +130,53 @@ function fillSafeBoard(s) {
   assert.ok(scPhases.some((p) => p.type === 'convert' && p.sugar));
 }
 
-// 8. 200 levels sanity
+// 8. P0-P2 new mechanics: Rainbow Charge, Pal Smash, SuperBall, Boss Gift, Soft Rescue
+{
+  // Boss gift
+  const sb = createGame(blankCfg({ boss: true }), 11);
+  assert.equal(sb.bossGifted, true, 'Boss level grants opening fish + striped gift');
+  const specials = sb.tiles.filter((t) => t && t.k !== K.NORMAL).map((t) => t.k);
+  assert.ok(specials.includes(K.FISH), 'Boss gift includes Jelly Fish');
+
+  // Rainbow charge
+  const sr = createGame(blankCfg({ moves: 15 }), 12);
+  fillSafeBoard(sr);
+  sr.rainbowCharge = sr.rainbowMax - 1;
+  sr.tiles[idx(4, 3)] = { id: sr.nextId++, c: 0, k: K.SH, a: 0 };
+  sr.tiles[idx(4, 4)] = { id: sr.nextId++, c: 1, k: K.SV, a: 0 };
+  const rr = trySwap(sr, idx(4, 3), idx(4, 4));
+  assert.ok(rr.ok);
+  assert.ok(rr.phases.some((p) => p.type === 'convert' && p.reason === 'rainbow'), 'Rainbow charge spawns ColorBomb');
+
+  // Manual Pal Smash
+  const sp = createGame(blankCfg(), 13);
+  assert.equal(usePalSmash(sp, idx(4, 4)), null, 'usePalSmash blocked before charge full');
+  sp.palCharge = sp.palMax; sp.palReady = true;
+  const pr = usePalSmash(sp, idx(4, 4));
+  assert.ok(pr && pr.ok && pr.palSmash, 'usePalSmash executes when ready');
+  assert.equal(sp.palReady, false, 'usePalSmash resets charge');
+  assert.equal(sp.palCharge, 0);
+
+  // SuperBall 2-color wipe
+  const ss = createGame(blankCfg(), 14, { superBall: true });
+  fillSafeBoard(ss);
+  ss.tiles[idx(3, 3)] = { id: ss.nextId++, c: -1, k: K.BOMB, a: 0 };
+  ss.tiles[idx(3, 4)] = { id: ss.nextId++, c: 0, k: K.NORMAL, a: 0 };
+  const sr2 = trySwap(ss, idx(3, 3), idx(3, 4));
+  assert.ok(sr2.ok);
+  const boltFx = sr2.phases.flatMap((p) => (p.fx || []).filter((f) => f.t === 'bolts'));
+  assert.ok(boltFx.some((f) => f.superBall), 'SuperBall wipes a second color');
+
+  // Soft rescue after 2 fails at <= 5 moves
+  const srs = createGame(blankCfg({ moves: 5 }), 15, { failStreak: 2 });
+  fillSafeBoard(srs);
+  srs.tiles[idx(2, 0)].c = 4; srs.tiles[idx(2, 1)].c = 4; srs.tiles[idx(1, 2)].c = 4; srs.tiles[idx(2, 2)].c = 1;
+  const rr2 = trySwap(srs, idx(1, 2), idx(2, 2));
+  assert.ok(rr2.ok);
+  assert.ok(rr2.phases.some((p) => p.type === 'convert' && p.reason === 'rescue'), 'Soft rescue triggers at <=5 moves with failStreak>=2');
+}
+
+// 9. 200 levels sanity
 for (let lv = 1; lv <= TOTAL_LEVELS; lv++) {
   const cfg = getLevel(lv);
   assert.equal(cfg.layout.length, N);

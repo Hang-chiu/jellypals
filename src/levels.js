@@ -122,8 +122,8 @@ export function buildBaseLevel(id) {
   const openCells = [];
   for (let i = 0; i < N; i++) if (mask[i]) openCells.push(i);
 
-  // 第 25 關解鎖 2×2 果凍魚；全關卡預設 6 色抑制無腦自走連鎖
-  const fish = lv >= 25;
+  // 第 10 關解鎖 2×2 果凍魚（避開新手期暴走，兼顧策略爽感）；全關卡預設 6 色抑制無腦自走連鎖
+  const fish = lv >= 10;
   const colors = 6;
   const layout = mask.map((m) => (m ? '.' : 'x'));
   const goals = [];

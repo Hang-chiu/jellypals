@@ -3,7 +3,7 @@
    ============================================================ */
 import {
   W as GW, H as GH, N, K, isSpecial, idx, rowOf, colOf,
-  createGame, findHint, trySwap, useHammer, boosterShuffle, addMoves, sugarCrush,
+  createGame, findHint, trySwap, useHammer, usePalSmash, boosterShuffle, addMoves, sugarCrush,
   goalState, starsFor, isWon, snapshot,
 } from './engine.js';
 import { TOTAL_LEVELS, CHAPTERS, getChapter, getStageTheme, getLevel } from './levels.js';
@@ -71,7 +71,13 @@ const vfx = createVFX(PALETTE);
 
 /* ---------- 存檔 ---------- */
 function loadSave() {
-  const def = { unlocked: 1, stars: new Array(TOTAL_LEVELS).fill(0), best: new Array(TOTAL_LEVELS).fill(0), boosters: { hammer: 3, freeswap: 2, shuffle: 3, addmoves: 2 } };
+  const def = {
+    unlocked: 1,
+    stars: new Array(TOTAL_LEVELS).fill(0),
+    best: new Array(TOTAL_LEVELS).fill(0),
+    boosters: { hammer: 3, freeswap: 2, shuffle: 3, addmoves: 2 },
+    winStreak: 0, failStreak: 0, lastFailLevel: 0,
+  };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return def;
@@ -81,6 +87,9 @@ function loadSave() {
       stars: Array.isArray(p.stars) ? [...p.stars, ...def.stars].slice(0, TOTAL_LEVELS) : def.stars,
       best: Array.isArray(p.best) ? [...p.best, ...def.best].slice(0, TOTAL_LEVELS) : def.best,
       boosters: Object.assign({}, def.boosters, p.boosters || {}),
+      winStreak: Math.max(0, p.winStreak || 0),
+      failStreak: Math.max(0, p.failStreak || 0),
+      lastFailLevel: p.lastFailLevel || 0,
     };
   } catch { return def; }
 }
@@ -102,7 +111,8 @@ let busy = false;
 let epoch = 0;
 let sugarActive = false;
 let sugarSkipRequested = false;
-let boosterMode = null; // null | 'hammer' | 'freeswap'
+let boosterMode = null; // null | 'hammer' | 'freeswap' | 'palsmash'
+let queuedSwap = null;  // [a, b] 1-step input buffer while cascading
 let selCell = -1;
 let hintMove = null;
 let idleMs = 0;
@@ -171,7 +181,9 @@ function startLevel(id, opts = {}) {
   tweens.length = 0;
   curLevelId = clamp(id, 1, TOTAL_LEVELS);
   const cfg = getLevel(curLevelId);
-  game = createGame(cfg, curLevelId * 31 + Date.now() % 997);
+  const failStreak = (save.lastFailLevel === curLevelId) ? (save.failStreak || 0) : 0;
+  const superBall = (save.winStreak || 0) >= 5;
+  game = createGame(cfg, curLevelId * 31 + Date.now() % 997, { failStreak, superBall });
   visTiles.clear();
   disp = snapshot(game);
   syncDispToSnap(disp, false);
@@ -179,6 +191,7 @@ function startLevel(id, opts = {}) {
   paused = false;
   busy = false;
   boosterMode = null;
+  queuedSwap = null;
   selCell = -1;
   idleMs = 0;
   hintMove = findHint(game);
@@ -218,8 +231,8 @@ async function playPhases(phases, ep) {
       const bx = cellX(colOf(ph.b)), by = cellY(rowOf(ph.b));
       if (ph.type === 'swap') sfxTap(); else sfxInvalid();
       const ps = [];
-      if (va) ps.push(tween(va, { px: bx, py: by }, 150, ph.type === 'swapBack' ? easeOutBack : easeOutCubic));
-      if (vb) ps.push(tween(vb, { px: ax, py: ay }, 150, ph.type === 'swapBack' ? easeOutBack : easeOutCubic));
+      if (va) ps.push(tween(va, { px: bx, py: by }, 125, ph.type === 'swapBack' ? easeOutBack : easeOutCubic));
+      if (vb) ps.push(tween(vb, { px: ax, py: ay }, 125, ph.type === 'swapBack' ? easeOutBack : easeOutCubic));
       await Promise.all(ps);
       syncDispToSnap(ph.snap, false);
     } else if (ph.type === 'convert') {
@@ -230,6 +243,9 @@ async function playPhases(phases, ep) {
       } else {
         sfxSpecialCreate();
       }
+      if (ph.reason === 'rainbow') vfx.showToast('🌈 彩虹充能滿格！彩球降臨！', 1400);
+      else if (ph.reason === 'chain') vfx.showToast('✨ 連消驚喜！贈送特殊萌寵！', 1200);
+      else if (ph.reason === 'rescue') vfx.showToast('💖 萌寵應援！條紋萌寵登場！', 1300);
       for (const i of ph.cells) {
         const t = disp.tiles[i];
         if (t) {
@@ -281,7 +297,7 @@ async function playPhases(phases, ep) {
       }
       if (cnt >= 5 || ph.fx.length) vfx.addShake(Math.min(14, 2 + ph.cascade * 1.5 + ph.fx.length * 2), 200);
       checkLiveStars(ph.snap.score);
-      await wait(sugarSkipRequested ? 25 : 165);
+      await wait(sugarSkipRequested ? 25 : 135);
       if (ep !== epoch) return;
       syncDispToSnap(ph.snap, false);
       for (const sp of ph.spawned) {
@@ -298,11 +314,11 @@ async function playPhases(phases, ep) {
         const tx = cellX(colOf(i)), ty = cellY(rowOf(i));
         const dist = Math.hypot(tx - v.px, ty - v.py);
         if (dist > 2) {
-          const dur = sugarSkipRequested ? 35 : clamp(110 + dist * 0.9, 120, 320);
+          const dur = sugarSkipRequested ? 35 : clamp(85 + dist * 0.65, 95, 240);
           anims.push(tween(v, { px: tx, py: ty, sc: 1 }, dur, easeInQuad).then(() => {
             v.sy = 0.84; v.sx = 1.14;
             sfxCandyLand(clock);
-            tween(v, { sy: 1, sx: 1 }, 140, easeOutBack);
+            tween(v, { sy: 1, sx: 1 }, 115, easeOutBack);
           }));
         } else {
           v.px = tx; v.py = ty; v.sc = 1;
@@ -324,7 +340,7 @@ async function playPhases(phases, ep) {
       vfx.showToast('🍫 巧克力擴散了一格！', 1100);
       syncDispToSnap(ph.snap, false);
     } else if (ph.type === 'shuffle') {
-      vfx.showToast('🔄 無可行步數 · 重新洗牌！', 1200);
+      vfx.showToast(ph.gift >= 0 ? '🔄 重新洗牌 · 附贈條紋萌寵！' : '🔄 無可行步數 · 重新洗牌！', 1300);
       syncDispToSnap(ph.snap, false);
       for (const v of visTiles.values()) { v.sc = 0.35; tween(v, { sc: 1 }, 240, easeOutBack); }
       await wait(240);
@@ -350,17 +366,26 @@ async function finishAfterMove(res, ep) {
     save.stars[curLevelId - 1] = Math.max(save.stars[curLevelId - 1] || 0, stars);
     save.best[curLevelId - 1] = Math.max(save.best[curLevelId - 1] || 0, game.score);
     if (curLevelId >= save.unlocked && curLevelId < TOTAL_LEVELS) save.unlocked = curLevelId + 1;
+    save.winStreak = (save.winStreak || 0) + 1;
+    save.failStreak = 0;
+    save.lastFailLevel = 0;
     // Boss 關首通獎勵道具
     if (game.cfg.boss) {
       save.boosters.hammer = Math.min(9, (save.boosters.hammer || 0) + 1);
       save.boosters.freeswap = Math.min(9, (save.boosters.freeswap || 0) + 1);
     }
     persist();
+    queuedSwap = null;
     winStarAnim = 0; winStarSfxDone = 0;
     sfxWin(); haptic([0, 50, 70, 50, 80, 120]);
     vfx.startConfetti(W, H);
-    resultModal = { win: true, stars, score: game.score, boss: game.cfg.boss };
+    resultModal = { win: true, stars, score: game.score, boss: game.cfg.boss, winStreak: save.winStreak };
   } else if (res.lost) {
+    save.winStreak = 0;
+    save.failStreak = (save.lastFailLevel === curLevelId ? (save.failStreak || 0) + 1 : 1);
+    save.lastFailLevel = curLevelId;
+    persist();
+    queuedSwap = null;
     sfxLose(); haptic(180);
     resultModal = { win: false, stars: 0, score: game.score };
   } else {
@@ -368,6 +393,11 @@ async function finishAfterMove(res, ep) {
   }
   busy = false;
   idleMs = 0;
+  if (!res.won && !res.lost && queuedSwap && !paused && !preLevelModal && !resultModal && !boosterMode && scene === 'game') {
+    const [qa, qb] = queuedSwap;
+    queuedSwap = null;
+    performSwap(qa, qb);
+  }
 }
 
 async function performSwap(a, b) {
@@ -394,6 +424,7 @@ async function applyBooster(id) {
   if ((save.boosters[id] || 0) <= 0) { sfxInvalid(); vfx.showToast('此道具已用完！'); return; }
   if (id === 'hammer' || id === 'freeswap') {
     boosterMode = boosterMode === id ? null : id;
+    queuedSwap = null;
     sfxTap();
     return;
   }
@@ -463,6 +494,9 @@ function getButtons() {
       list.push({ id: 'retry',  x: cx - 110, y: H * 0.40 + 66, w: 220, h: 48, label: '重新開始' });
       list.push({ id: 'tomap',  x: cx - 110, y: H * 0.40 + 124, w: 220, h: 48, label: '回地圖' });
     } else if (!sugarActive) {
+      if (game && game.palReady) {
+        list.push({ id: 'palsmash', x: boardX + boardPx / 2 + 4, y: SAFE.top + 80, w: boardPx / 2 - 4, h: 24, palBtn: true, active: boosterMode === 'palsmash' });
+      }
       const bw = Math.min(82, (Math.min(W, 430) - 24) / 4);
       const bx0 = (W - bw * 4) / 2, by = H - SAFE.bottom - 62;
       BOOSTERS_DEF.forEach((bm, k) => {
@@ -483,9 +517,14 @@ function handleButton(b) {
     case 'map': case 'tomap': paused = false; preLevelModal = false; resultModal = null; sugarActive = false; busy = false; epoch++; scene = 'map'; jumpMapTo(save.unlocked); break;
     case 'help': scene = 'help'; break;
     case 'menu': paused = false; scene = 'menu'; break;
-    case 'pause': if (!preLevelModal && !resultModal && !sugarActive) paused = !paused; break;
+    case 'pause': if (!preLevelModal && !resultModal && !sugarActive) { paused = !paused; queuedSwap = null; } break;
     case 'resume': paused = false; break;
-    case 'pre_go': preLevelModal = false; if (game.cfg.tip) vfx.showToast(game.cfg.tip, 2200); break;
+    case 'palsmash': if (game && game.palReady) { boosterMode = boosterMode === 'palsmash' ? null : 'palsmash'; queuedSwap = null; } break;
+    case 'pre_go':
+      preLevelModal = false;
+      if (game.bossGifted) vfx.showToast('👑 魔王救援開局禮：已贈送 🐟 果凍魚＋⚡ 條紋萌寵！', 2200);
+      else if (game.cfg.tip) vfx.showToast(game.cfg.tip, 2200);
+      break;
     case 'next': startLevel(curLevelId + 1); break;
     case 'retry': startLevel(curLevelId); break;
     case 'ch_prev': { const c = mapCurrentChapter(); jumpMapTo(Math.max(1, (c.id - 2) * 20 + 1)); break; }
@@ -521,16 +560,19 @@ function onDown(e) {
     mapSamples = [{ y: p.y, t: performance.now() }];
     return;
   }
-  if (scene === 'game' && !paused && !busy && !preLevelModal && !resultModal) {
+  if (scene === 'game' && !paused && !preLevelModal && !resultModal && !sugarActive) {
     const ci = cellAt(p.x, p.y);
     if (ci < 0 || !game.mask[ci]) { selCell = -1; return; }
-    if (boosterMode === 'hammer') {
+    if (!busy && (boosterMode === 'hammer' || boosterMode === 'palsmash')) {
       busy = true;
-      const res = useHammer(game, ci);
+      const isPal = boosterMode === 'palsmash';
+      const res = isPal ? usePalSmash(game, ci) : useHammer(game, ci);
       boosterMode = null;
       if (!res) { sfxInvalid(); busy = false; return; }
-      save.boosters.hammer = Math.max(0, (save.boosters.hammer || 1) - 1);
-      persist();
+      if (!isPal) {
+        save.boosters.hammer = Math.max(0, (save.boosters.hammer || 1) - 1);
+        persist();
+      }
       playPhases(res.phases, epoch).then(() => finishAfterMove(res, epoch));
       return;
     }
@@ -549,7 +591,7 @@ function onMove(e) {
     while (mapSamples.length > 2 && now - mapSamples[0].t > 120) mapSamples.shift();
     return;
   }
-  if (scene === 'game' && downCell >= 0 && !swiped && !busy) {
+  if (scene === 'game' && downCell >= 0 && !swiped) {
     const dx = p.x - downX, dy = p.y - downY;
     if (Math.hypot(dx, dy) >= tile * 0.36) {
       swiped = true;
@@ -558,8 +600,13 @@ function onMove(e) {
       if (Math.abs(dx) > Math.abs(dy)) nc += dx > 0 ? 1 : -1;
       else nr += dy > 0 ? 1 : -1;
       if (nr >= 0 && nr < GH && nc >= 0 && nc < GW) {
+        const target = idx(nr, nc);
         selCell = -1;
-        performSwap(downCell, idx(nr, nc));
+        if (busy) {
+          if (!boosterMode) queuedSwap = [downCell, target];
+        } else {
+          performSwap(downCell, target);
+        }
       }
       downCell = -1;
     }
@@ -636,6 +683,22 @@ function drawStageBackground(th) {
 }
 
 function drawButton(b) {
+  if (b.palBtn) {
+    const pulse = 0.55 + 0.45 * Math.sin(clock * 0.008);
+    ctx.save();
+    const g = ctx.createLinearGradient(b.x, 0, b.x + b.w, 0);
+    if (b.active) { g.addColorStop(0, '#ffe88a'); g.addColorStop(1, '#ff9d2e'); }
+    else { g.addColorStop(0, '#ffb838'); g.addColorStop(1, '#ff68a0'); }
+    ctx.shadowColor = '#ffd34d'; ctx.shadowBlur = 6 + pulse * 8;
+    ctx.fillStyle = g; roundRectPath(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill();
+    ctx.restore();
+    ctx.lineWidth = 1.6; ctx.strokeStyle = b.active ? '#fff' : `rgba(255,255,255,${0.55 + pulse * 0.4})`;
+    roundRectPath(ctx, b.x, b.y, b.w, b.h, 12); ctx.stroke();
+    ctx.fillStyle = '#3b1500'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText(b.active ? '🐾 點擊棋格重擊！' : '⚡ 點擊施放萌寵重擊！', b.x + b.w / 2, b.y + b.h / 2 + 0.5);
+    return;
+  }
   if (b.booster) {
     const out = b.count <= 0, cx = b.x + b.w / 2, r = b.h * 0.32;
     ctx.save();
@@ -797,8 +860,16 @@ function drawHUD() {
 
   // 右上第幾關 + 分數（為右上角暫停鈕留足間距）
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = "bold 15px -apple-system, 'PingFang TC', sans-serif";
-  ctx.fillText(`${game.cfg.boss ? '👑 ' : game.cfg.hard ? '⚡ ' : ''}第 ${curLevelId} 關`, barX, top + 12);
-  ctx.textAlign = 'right'; ctx.font = 'bold 17px sans-serif';
+  const lvLabel = `${game.cfg.boss ? '👑 ' : game.cfg.hard ? '⚡ ' : ''}第 ${curLevelId} 關`;
+  ctx.fillText(lvLabel, barX, top + 12);
+  if (game.superBall) {
+    const tagX = barX + ctx.measureText(lvLabel).width + 8;
+    roundRectPath(ctx, tagX, top + 3, 66, 17, 8);
+    ctx.fillStyle = 'rgba(255,140,40,0.88)'; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = "bold 10px -apple-system, 'PingFang TC', sans-serif";
+    ctx.textAlign = 'center'; ctx.fillText('🔥 超級彩球', tagX + 33, top + 12);
+  }
+  ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.font = 'bold 17px sans-serif';
   ctx.fillText(game.score.toLocaleString(), barX + barW, top + 12);
 
   // 三星進度條（含即時釘標與冰藍 Sugar Star）
@@ -838,10 +909,43 @@ function drawHUD() {
     ctx.fillText(txt, gx + gw / 2, gy + 11.5);
   });
 
-  if (boosterMode) {
-    ctx.save(); ctx.fillStyle = '#ffd34d'; ctx.font = "bold 14px -apple-system, 'PingFang TC', sans-serif";
+  // 雙充能條：左＝彩虹充能（P0）、右＝萌寵重擊（P1；集滿後由按鈕層繪製閃耀觸發鈕）
+  const cy = SAFE.top + 80, halfW = boardPx / 2 - 4, chH = 24;
+  const rProg = clamp01(game.rainbowCharge / Math.max(1, game.rainbowMax));
+  const rg = ctx.createLinearGradient(boardX, 0, boardX + halfW, 0);
+  rg.addColorStop(0, '#ff6ea6'); rg.addColorStop(0.5, '#ffe066'); rg.addColorStop(1, '#58e2ff');
+  drawJellyBar(ctx, boardX, cy, halfW, chH, rProg, rg);
+  ctx.fillStyle = '#fff'; ctx.font = "bold 10.5px -apple-system, 'PingFang TC', sans-serif";
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(`🌈 彩虹充能 ${game.rainbowCharge}/${game.rainbowMax}`, boardX + halfW / 2, cy + chH / 2 + 0.5);
+
+  if (!game.palReady) {
+    const px = boardX + boardPx / 2 + 4;
+    const pProg = clamp01(game.palCharge / Math.max(1, game.palMax));
+    const pg = ctx.createLinearGradient(px, 0, px + halfW, 0);
+    pg.addColorStop(0, '#ffae42'); pg.addColorStop(1, '#ff6198');
+    drawJellyBar(ctx, px, cy, halfW, chH, pProg, pg);
+    ctx.fillStyle = '#fff'; ctx.font = "bold 10.5px -apple-system, 'PingFang TC', sans-serif";
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(boosterMode === 'hammer' ? '🔨 點擊任一格子敲擊（再點道具取消）' : '🔀 交換任意兩隻相鄰萌寵（不限是否連線）', W / 2, boardY - 16);
+    ctx.fillText(`🐾 萌寵重擊 ${game.palCharge}/${game.palMax}`, px + halfW / 2, cy + chH / 2 + 0.5);
+  }
+
+  // 最後 5 步心跳脈衝邊框警示（Near-Miss 張力）
+  if (low && !resultModal && !preLevelModal && !sugarActive) {
+    const pa = 0.25 + 0.35 * Math.abs(Math.sin(clock * 0.008));
+    ctx.save(); ctx.strokeStyle = `rgba(255,64,108,${pa.toFixed(2)})`; ctx.lineWidth = 4;
+    roundRectPath(ctx, boardX - 9, boardY - 9, boardPx + 18, boardPx + 18, 22); ctx.stroke(); ctx.restore();
+  }
+
+  if (boosterMode) {
+    ctx.save(); ctx.fillStyle = '#ffd34d'; ctx.font = "bold 13px -apple-system, 'PingFang TC', sans-serif";
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const msg = boosterMode === 'hammer'
+      ? '🔨 點擊任一格子敲擊（再點道具取消）'
+      : boosterMode === 'palsmash'
+        ? '🐾 點擊任一格子免費施放萌寵重擊！'
+        : '🔀 交換任意兩隻相鄰萌寵（不限是否連線）';
+    ctx.fillText(msg, W / 2, boardY - 14);
     ctx.restore();
   }
   if (sugarActive) {
@@ -866,8 +970,21 @@ function drawPreLevelModal() {
   ctx.fillText(`第 ${curLevelId} 關`, W / 2, py + 58);
   ctx.fillStyle = '#ffe48a'; ctx.font = "bold 13px -apple-system, 'PingFang TC', sans-serif";
   ctx.fillText(`${game.cfg.chapterName} · 限 ${game.cfg.moves} 步`, W / 2, py + 86);
+  let badgeY = py + 104;
+  if (game.cfg.boss) {
+    ctx.fillStyle = '#ffcf70'; ctx.font = "bold 11.5px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText('👑 萌寵救援挑戰 · 開局贈果凍魚＋條紋', W / 2, badgeY);
+    badgeY += 16;
+  }
+  if ((save.winStreak || 0) >= 5) {
+    ctx.fillStyle = '#7fe2ff'; ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText(`🔥 ${save.winStreak} 連勝！彩球升級【超級雙色彩球】`, W / 2, badgeY);
+  } else if ((save.winStreak || 0) >= 2) {
+    ctx.fillStyle = '#ffc5e3'; ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText(`🔥 ${save.winStreak} 連勝（滿 5 連勝解鎖超級彩球）`, W / 2, badgeY);
+  }
   // 目標卡片內容
-  let gy = py + 124;
+  let gy = py + 142;
   for (const g of game.goals) {
     const gs = goalState(game, g), meta = GOAL_META[g.t];
     roundRectPath(ctx, px + 24, gy - 18, pw - 48, 36, 14);
@@ -1019,18 +1136,20 @@ function drawHelp() {
   const rows = [
     ['🐾', '純限步策略：在有限步數內達標，剩餘步數越大連爆越多！'],
     ['🍬', '4 連 → 條紋萌寵 ｜ T/L 形 → 二段連爆包裝 ｜ 5 連 → 彩球'],
-    ['🐟', '2×2 方塊（25關解鎖）→ 果凍魚：精準飛擊關鍵果凍、糖霜或障礙！'],
-    ['✨', '交換兩顆特殊萌寵可觸發巨型十字、5×5 雙爆與全盤彩球！'],
-    ['🧁', '糖霜(1-5層)、果凍(1-2層)、糖鎖、巧克力與櫻桃隨關卡解鎖！'],
+    ['🐟', '2×2 方塊（10關解鎖）→ 果凍魚；魔王關開局加贈魚＋條紋！'],
+    ['🌈', '彩虹充能：觸發特殊糖集滿 6 格，自動生成 1 顆彩虹球！'],
+    ['⚡', '萌寵重擊：累積消除集滿後，手動點擊任一格子免費敲擊！'],
+    ['🔥', '5 連勝啟動【超級彩球】：自合彩球升級為雙色全盤消除！'],
+    ['🧁', '糖霜、果凍、糖鎖、巧克力與櫻桃隨關卡逐步解鎖！'],
   ];
-  let y = SAFE.top + 112;
+  let y = SAFE.top + 104;
   const lx = Math.max(20, W / 2 - 160);
   ctx.textAlign = 'left';
   for (const [ic, tx] of rows) {
-    ctx.font = '20px sans-serif'; ctx.fillText(ic, lx, y);
-    ctx.font = "14px -apple-system, 'PingFang TC', sans-serif"; ctx.fillStyle = '#eed8ff';
-    ctx.fillText(tx, lx + 30, y);
-    ctx.fillStyle = '#fff'; y += 48;
+    ctx.font = '19px sans-serif'; ctx.fillText(ic, lx, y);
+    ctx.font = "13px -apple-system, 'PingFang TC', sans-serif"; ctx.fillStyle = '#eed8ff';
+    ctx.fillText(tx, lx + 28, y);
+    ctx.fillStyle = '#fff'; y += 44;
   }
   for (const b of getButtons()) drawButton(b);
 }
@@ -1098,7 +1217,7 @@ function resize() {
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   SAFE = readSafeInsets();
-  const topPad = SAFE.top + 86, botPad = SAFE.bottom + 80;
+  const topPad = SAFE.top + 114, botPad = SAFE.bottom + 80;
   const side = Math.min(W - 20, H - topPad - botPad);
   tile = Math.floor(side / GW);
   boardPx = tile * GW;

@@ -46,6 +46,12 @@ export function createGame(cfg, seed = 1, opts = {}) {
     movesLeft: cfg.moves, movesUsed: 0, colorCount: [0, 0, 0, 0, 0, 0],
     ingrToSpawn: 0, ingrCollected: 0, ingrMax: cfg.ingrMax || 2, chocoHit: false,
     goals: cfg.goals.map((g) => ({ ...g })), init: {},
+    rainbowCharge: 0, rainbowMax: 6,
+    palCharge: 0, palMax: 28, palReady: false,
+    chainRewardsLeft: 1,
+    failStreak: opts.failStreak || 0, softRescueUsed: false,
+    superBall: !!opts.superBall,
+    bossGifted: false,
   };
   s.goalColors = new Set(s.goals.filter((g) => g.t === 'color').map((g) => g.c));
   const L = cfg.layout || '.'.repeat(N);
@@ -78,6 +84,13 @@ export function createGame(cfg, seed = 1, opts = {}) {
     s.ingrToSpawn -= placed;
   }
   fillInitial(s);
+  if (cfg.boss && !opts.noBossGift) {
+    const i1 = pickOpenNormalCell(s);
+    if (i1 >= 0) s.tiles[i1].k = K.FISH;
+    const i2 = pickOpenNormalCell(s);
+    if (i2 >= 0) s.tiles[i2].k = s.rng() < 0.5 ? K.SH : K.SV;
+    if (i1 >= 0 || i2 >= 0) s.bossGifted = true;
+  }
   s.init = { jelly: sumArr(s.jelly), frost: sumArr(s.frost), lock: sumArr(s.lock), choco: sumArr(s.choco) };
   return s;
 }
@@ -198,12 +211,36 @@ function addCell(s, ctx, j) {
   const t = s.tiles[j];
   if (t && isSpecial(t.k) && !ctx.activated.has(t.id) && !s.lock[j]) ctx.queue.push(j);
 }
-function dominantColor(s) {
+function dominantColor(s, exclude = -1) {
   const cnt = [0, 0, 0, 0, 0, 0];
-  for (let i = 0; i < N; i++) { const c = matchColor(s, i); if (c >= 0) cnt[c]++; }
+  for (let i = 0; i < N; i++) { const c = matchColor(s, i); if (c >= 0 && c !== exclude) cnt[c]++; }
   let best = -1, bv = 0;
   for (let c = 0; c < 6; c++) if (cnt[c] > bv || (cnt[c] === bv && bv > 0 && s.rng() < 0.5)) { bv = cnt[c]; best = c; }
   return best;
+}
+function pickOpenNormalCell(s) {
+  const cand = [];
+  for (let i = 0; i < N; i++) {
+    const t = s.tiles[i];
+    if (cellOpen(s, i) && t && t.k === K.NORMAL && !s.lock[i]) cand.push(i);
+  }
+  return cand.length ? cand[(s.rng() * cand.length) | 0] : -1;
+}
+function pickRescueCell(s) {
+  const near = [];
+  for (let i = 0; i < N; i++) {
+    const t = s.tiles[i];
+    if (!cellOpen(s, i) || !t || t.k !== K.NORMAL || s.lock[i]) continue;
+    let sc = s.jelly[i] ? 3 : 0;
+    for (const [dr, dc] of DIRS4) {
+      const rr = rowOf(i) + dr, cc = colOf(i) + dc;
+      if (!inB(rr, cc)) continue;
+      const j = idx(rr, cc);
+      if (s.choco[j] || s.frost[j] || s.lock[j] || s.jelly[j]) sc += 2;
+    }
+    if (sc > 0) near.push(i);
+  }
+  return near.length ? near[(s.rng() * near.length) | 0] : pickOpenNormalCell(s);
 }
 function pickFishTarget(s, taken) {
   const tiers = [[], [], [], [], []];
@@ -240,6 +277,13 @@ function expand(s, ctx) {
       const col = dominantColor(s), to = [];
       if (col >= 0) for (let j = 0; j < N; j++) if (matchColor(s, j) === col) { add(j); to.push(j); }
       ctx.fx.push({ t: 'bolts', i, to, c: col });
+      if (s.superBall && col >= 0) {
+        const col2 = dominantColor(s, col), to2 = [];
+        if (col2 >= 0) {
+          for (let j = 0; j < N; j++) if (matchColor(s, j) === col2) { add(j); to2.push(j); }
+          if (to2.length) ctx.fx.push({ t: 'bolts', i, to: to2, c: col2, superBall: true });
+        }
+      }
     } else if (t.k === K.FISH) {
       const tg = pickFishTarget(s, ctx.fishTaken);
       if (tg >= 0) { ctx.fishTaken.add(tg); add(tg); ctx.fx.push({ t: 'fish', i, to: tg, c: t.c }); }
@@ -429,6 +473,13 @@ function resolveCombo(s, a, b, phases) {
       const to = [];
       for (let j = 0; j < N; j++) if (matchColor(s, j) === oc) { add(j); to.push(j); }
       fx.push({ t: 'bolts', i: bombCell, to, c: oc }); bonus = 1000; combo = 'bomb';
+      if (s.superBall) {
+        const oc2 = dominantColor(s, oc), to2 = [];
+        if (oc2 >= 0) {
+          for (let j = 0; j < N; j++) if (matchColor(s, j) === oc2) { add(j); to2.push(j); }
+          if (to2.length) { fx.push({ t: 'bolts', i: bombCell, to: to2, c: oc2, superBall: true }); bonus += 800; }
+        }
+      }
     } else {
       const cells = [];
       for (let j = 0; j < N; j++) {
@@ -597,7 +648,12 @@ function endOfMove(s, phases) {
     }
   }
   s.chocoHit = false;
-  if (!won && !listMoves(s).length) { shuffleBoard(s); phases.push({ type: 'shuffle', snap: snapshot(s) }); }
+  if (!won && !listMoves(s).length) {
+    shuffleBoard(s);
+    const gift = pickOpenNormalCell(s);
+    if (gift >= 0) s.tiles[gift].k = s.rng() < 0.5 ? K.SH : K.SV;
+    phases.push({ type: 'shuffle', gift, snap: snapshot(s) });
+  }
 }
 export function trySwap(s, a, b, opts = {}) {
   if (a === b || a < 0 || b < 0 || !adjacent(a, b) || !movable(s, a) || !movable(s, b)) return { ok: false, phases: [] };
@@ -622,9 +678,67 @@ export function trySwap(s, a, b, opts = {}) {
     if (!opts.free) useMove(s);
     cascadeLoop(s, phases, 1, [b, a], rowOf(a) === rowOf(b) ? 'h' : 'v');
   }
+  // 統計本步表現以驅動彩虹充能、萌寵重擊、連消驚喜與軟性救援
+  let clearWaves = 0, specialsTriggered = 0, clearedTotal = 0;
+  for (const p of phases) {
+    if (p.type !== 'clear') continue;
+    clearWaves++;
+    if (p.combo) specialsTriggered++;
+    if (p.removed) {
+      clearedTotal += p.removed.length;
+      for (const r of p.removed) if (isSpecial(r.k)) specialsTriggered++;
+    }
+    if (p.hits) clearedTotal += p.hits.jelly.length + p.hits.frost.length + p.hits.lock.length + p.hits.choco.length;
+  }
+  if (clearedTotal > 0 && !s.palReady) {
+    s.palCharge = Math.min(s.palMax, s.palCharge + clearedTotal);
+    if (s.palCharge >= s.palMax) s.palReady = true;
+  }
+  if (!isWon(s)) {
+    // P0-1 Gardenscapes 彩虹充能條：每觸發特殊糖充能（單步上限 +2，避免單回合暴走無限回充）
+    if (specialsTriggered > 0) {
+      s.rainbowCharge += Math.min(2, specialsTriggered);
+      if (s.rainbowCharge >= s.rainbowMax) {
+        s.rainbowCharge -= s.rainbowMax;
+        const ci = pickOpenNormalCell(s);
+        if (ci >= 0) {
+          s.tiles[ci].k = K.BOMB;
+          s.tiles[ci].c = -1;
+          phases.push({ type: 'convert', from: -1, cells: [ci], c: -1, reason: 'rainbow', snap: snapshot(s) });
+        }
+      }
+    }
+    // P1-5 克制版 Toon Blast 連消驚喜（每場上限 2 次）
+    if (s.chainRewardsLeft > 0 && clearWaves >= 3) {
+      const ci = pickOpenNormalCell(s);
+      if (ci >= 0) {
+        s.chainRewardsLeft--;
+        s.tiles[ci].k = clearWaves >= 4 ? K.WRAP : (s.rng() < 0.5 ? K.SH : K.SV);
+        phases.push({ type: 'convert', from: -1, cells: [ci], c: s.tiles[ci].c, reason: 'chain', snap: snapshot(s) });
+      }
+    }
+    // P1-6 Candy Crush 軟性救援（同關連敗 >= 2 次且剩 <= 5 步，一次性）
+    if (!s.softRescueUsed && s.failStreak >= 2 && s.movesLeft > 0 && s.movesLeft <= 5) {
+      const ci = pickRescueCell(s);
+      if (ci >= 0) {
+        s.softRescueUsed = true;
+        s.tiles[ci].k = s.rng() < 0.5 ? K.SH : K.SV;
+        phases.push({ type: 'convert', from: -1, cells: [ci], c: s.tiles[ci].c, reason: 'rescue', snap: snapshot(s) });
+      }
+    }
+  }
   endOfMove(s, phases);
   const won = isWon(s);
   return { ok: true, phases, won, lost: !won && s.movesLeft <= 0 };
+}
+export function usePalSmash(s, i) {
+  if (!s.palReady) return null;
+  const res = useHammer(s, i);
+  if (!res || !res.ok) return null;
+  s.palReady = false;
+  s.palCharge = 0;
+  res.palSmash = true;
+  return res;
 }
 export function useHammer(s, i) {
   if (i < 0 || !s.mask[i]) return null;
