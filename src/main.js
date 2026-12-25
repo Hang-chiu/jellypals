@@ -121,6 +121,7 @@ let liveStars = 0;
 let starPopTimers = [0, 0, 0];
 let winStarAnim = 0;
 let winStarSfxDone = 0;
+let palReadyAnnounced = false;
 let bgCache = { key: '', cv: null };
 
 /* ---------- Tweens ---------- */
@@ -197,12 +198,17 @@ function startLevel(id, opts = {}) {
   hintMove = findHint(game);
   liveStars = 0;
   starPopTimers = [0, 0, 0];
+  palReadyAnnounced = false;
   sugarActive = false;
   sugarSkipRequested = false;
   resultModal = null;
   vfx.clearConfetti();
   preLevelModal = !opts.skipPre;
-  if (cfg.tip && opts.skipPre) vfx.showToast(cfg.tip, 2200);
+  if (opts.skipPre) {
+    if (game.bossGifted) { sfxFishSwim(); sfxSpecialCreate(); }
+    if (game.superBall) sfxZap();
+    if (cfg.tip) vfx.showToast(cfg.tip, 2200);
+  }
 }
 
 function checkLiveStars(scoreVal) {
@@ -243,7 +249,7 @@ async function playPhases(phases, ep) {
       } else {
         sfxSpecialCreate();
       }
-      if (ph.reason === 'rainbow') vfx.showToast('🌈 彩虹充能滿格！彩球降臨！', 1400);
+      if (ph.reason === 'rainbow') { sfxZap(); vfx.showToast('🌈 彩虹充能滿格！彩球降臨！', 1400); }
       else if (ph.reason === 'chain') vfx.showToast('✨ 連消驚喜！贈送特殊萌寵！', 1200);
       else if (ph.reason === 'rescue') vfx.showToast('💖 萌寵應援！條紋萌寵登場！', 1300);
       for (const i of ph.cells) {
@@ -336,10 +342,12 @@ async function playPhases(phases, ep) {
       checkLiveStars(ph.snap.score);
       syncDispToSnap(ph.snap, false);
     } else if (ph.type === 'spread') {
+      sfxChoco();
       vfx.spawnDebris(boardX + cellX(colOf(ph.i)), boardY + cellY(rowOf(ph.i)), tile, 'choco');
       vfx.showToast('🍫 巧克力擴散了一格！', 1100);
       syncDispToSnap(ph.snap, false);
     } else if (ph.type === 'shuffle') {
+      sfxSpecialCreate();
       vfx.showToast(ph.gift >= 0 ? '🔄 重新洗牌 · 附贈條紋萌寵！' : '🔄 無可行步數 · 重新洗牌！', 1300);
       syncDispToSnap(ph.snap, false);
       for (const v of visTiles.values()) { v.sc = 0.35; tween(v, { sc: 1 }, 240, easeOutBack); }
@@ -348,8 +356,18 @@ async function playPhases(phases, ep) {
   }
 }
 
+function announcePalReady() {
+  if (!game) return;
+  if (game.palReady) {
+    if (!palReadyAnnounced) { palReadyAnnounced = true; sfxSpecialCreate(); }
+  } else {
+    palReadyAnnounced = false;
+  }
+}
+
 async function finishAfterMove(res, ep) {
   if (ep !== epoch) return;
+  announcePalReady();
   if (res.won) {
     if (game.movesLeft > 0) {
       sugarActive = true;
@@ -522,8 +540,12 @@ function handleButton(b) {
     case 'palsmash': if (game && game.palReady) { boosterMode = boosterMode === 'palsmash' ? null : 'palsmash'; queuedSwap = null; } break;
     case 'pre_go':
       preLevelModal = false;
-      if (game.bossGifted) vfx.showToast('👑 魔王救援開局禮：已贈送 🐟 果凍魚＋⚡ 條紋萌寵！', 2200);
-      else if (game.cfg.tip) vfx.showToast(game.cfg.tip, 2200);
+      if (game.bossGifted) {
+        sfxFishSwim();
+        sfxSpecialCreate();
+        vfx.showToast('👑 魔王救援開局禮：已贈送 🐟 果凍魚＋⚡ 條紋萌寵！', 2200);
+      } else if (game.cfg.tip) vfx.showToast(game.cfg.tip, 2200);
+      if (game.superBall) sfxZap();
       break;
     case 'next': startLevel(curLevelId + 1); break;
     case 'retry': startLevel(curLevelId); break;
@@ -569,6 +591,7 @@ function onDown(e) {
       const res = isPal ? usePalSmash(game, ci) : useHammer(game, ci);
       boosterMode = null;
       if (!res) { sfxInvalid(); busy = false; return; }
+      if (isPal) sfxBomb();
       if (!isPal) {
         save.boosters.hammer = Math.max(0, (save.boosters.hammer || 1) - 1);
         persist();
