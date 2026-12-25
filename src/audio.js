@@ -2,10 +2,19 @@
    《果凍萌寵 Jelly Pals》WebAudio 音效與 BGM 引擎
    ============================================================ */
 const BGM_FILES = { lobby: 'audio/bgm_lobby.mp3', game: 'audio/bgm_game.mp3' };
-const VO_FILES = {
-  1: 'audio/vo_1.mp3', 2: 'audio/vo_2.mp3', 3: 'audio/vo_3.mp3',
-  4: 'audio/vo_4.mp3', 5: 'audio/vo_5.mp3', 6: 'audio/vo_6.mp3',
-  sugar: 'audio/vo_sugar_crush.mp3',
+const TIER_SFX_FILES = {
+  1: 'audio/sfx_tier_1.mp3', 2: 'audio/sfx_tier_2.mp3', 3: 'audio/sfx_tier_3.mp3',
+  4: 'audio/sfx_tier_4.mp3', 5: 'audio/sfx_tier_5.mp3', 6: 'audio/sfx_tier_6.mp3',
+  sugar: 'audio/sfx_sugar_crush.mp3',
+};
+const TIER_DUCK = {
+  1: { ms: 520, gain: 0.88 },
+  2: { ms: 680, gain: 0.82 },
+  3: { ms: 820, gain: 0.70 },
+  4: { ms: 980, gain: 0.60 },
+  5: { ms: 1180, gain: 0.50 },
+  6: { ms: 1420, gain: 0.42 },
+  sugar: { ms: 1600, gain: 0.38 },
 };
 const SFX_FILES = {
   tap: 'audio/sfx_tap.mp3',
@@ -46,7 +55,7 @@ const bgm = {
   fetching: { lobby: false, game: false },
   tracks: { lobby: { gain: null, src: null, vol: 0 }, game: { gain: null, src: null, vol: 0 } },
 };
-const vo = { buffers: {}, fetching: {}, active: null, lastTier: 0, lastAt: -9999, duckMs: 0 };
+const vo = { buffers: {}, fetching: {}, active: null, lastTier: 0, lastAt: -9999, duckMs: 0, duckGain: 1 };
 const sfx = { buffers: {}, fetching: {} };
 let lastLandAt = -9999;
 
@@ -87,10 +96,10 @@ function loadMedia() {
       .catch(() => {})
       .then(() => { bgm.fetching[k] = false; });
   }
-  for (const k in VO_FILES) {
+  for (const k in TIER_SFX_FILES) {
     if (vo.buffers[k] || vo.fetching[k]) continue;
     vo.fetching[k] = true;
-    fetch(VO_FILES[k]).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+    fetch(TIER_SFX_FILES[k]).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
       .then((ab) => new Promise((res, rej) => AC.decodeAudioData(ab, res, rej)))
       .then((buf) => { vo.buffers[k] = buf; })
       .catch(() => {})
@@ -112,7 +121,7 @@ export function tickBGM(dt, scene, paused) {
   const hidden = typeof document !== 'undefined' && document.hidden;
   const active = (!soundOn || paused || hidden) ? null : (scene === 'game' ? 'game' : 'lobby');
   if (vo.duckMs > 0) vo.duckMs = Math.max(0, vo.duckMs - dt);
-  const targetMax = vo.duckMs > 0 ? 0.32 * 0.42 : 0.32;
+  const targetMax = vo.duckMs > 0 ? 0.32 * vo.duckGain : 0.32;
   for (const k in bgm.tracks) {
     const tr = bgm.tracks[k], buf = bgm.buffers[k];
     if (k === active && buf && !tr.src) {
@@ -194,14 +203,18 @@ export function playVoice(key, clockMs = 0) {
   if (!isSpecial && tier <= vo.lastTier && (clockMs - vo.lastAt) < 700) return;
   if (!isSpecial) vo.lastTier = tier;
   vo.lastAt = clockMs;
-  vo.duckMs = isSpecial ? 1100 : 900;
-  // 和弦短刺提示
-  [659.25, 783.99, 1046.5, 1318.51].slice(0, Math.min(4, 1 + Math.ceil(tier / 2))).forEach((f, idx) => {
-    tone({ type: tier >= 5 ? 'sawtooth' : 'triangle', freq: f, decay: 90, dur: 110, gain: 0.10, delay: idx * 38, filter: { type: 'lowpass', freq: 3600 } });
-  });
+  const duck = TIER_DUCK[isSpecial ? 'sugar' : tier] || TIER_DUCK[6];
+  vo.duckMs = duck.ms;
+  vo.duckGain = duck.gain;
   if (!AC) return;
   const buf = vo.buffers[key];
-  if (!buf) return;
+  if (!buf) {
+    // Synth chord only while the tiered MP3 is still decoding.
+    [659.25, 783.99, 1046.5, 1318.51].slice(0, Math.min(4, 1 + Math.ceil(tier / 2))).forEach((f, idx) => {
+      tone({ type: tier >= 5 ? 'sawtooth' : 'triangle', freq: f, decay: 90, dur: 110, gain: 0.10, delay: idx * 38, filter: { type: 'lowpass', freq: 3600 } });
+    });
+    return;
+  }
   if (vo.active) { try { vo.active.stop(); vo.active.disconnect(); } catch {} vo.active = null; }
   const src = AC.createBufferSource(); src.buffer = buf;
   const g = AC.createGain(); g.gain.value = 1.0;

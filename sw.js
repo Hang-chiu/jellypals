@@ -1,5 +1,5 @@
 // 《果凍萌寵 Jelly Pals》Service Worker (network-first)
-const CACHE = 'jellypals-v5';
+const CACHE = 'jellypals-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -17,13 +17,13 @@ const ASSETS = [
   './icons/favicon-32.png',
   './audio/bgm_lobby.mp3',
   './audio/bgm_game.mp3',
-  './audio/vo_1.mp3',
-  './audio/vo_2.mp3',
-  './audio/vo_3.mp3',
-  './audio/vo_4.mp3',
-  './audio/vo_5.mp3',
-  './audio/vo_6.mp3',
-  './audio/vo_sugar_crush.mp3',
+  './audio/sfx_tier_1.mp3',
+  './audio/sfx_tier_2.mp3',
+  './audio/sfx_tier_3.mp3',
+  './audio/sfx_tier_4.mp3',
+  './audio/sfx_tier_5.mp3',
+  './audio/sfx_tier_6.mp3',
+  './audio/sfx_sugar_crush.mp3',
   './audio/sfx_tap.mp3',
   './audio/sfx_invalid.mp3',
   './audio/sfx_pop.mp3',
