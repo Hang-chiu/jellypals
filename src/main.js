@@ -495,12 +495,12 @@ function getButtons() {
       list.push({ id: 'tomap',  x: cx - 110, y: H * 0.40 + 124, w: 220, h: 48, label: '回地圖' });
     } else if (!sugarActive) {
       if (game && game.palReady) {
-        list.push({ id: 'palsmash', x: boardX + boardPx / 2 + 4, y: SAFE.top + 80, w: boardPx / 2 - 4, h: 24, palBtn: true, active: boosterMode === 'palsmash' });
+        list.push({ id: 'palsmash', x: boardX + boardPx / 2 + 4, y: SAFE.top + 74, w: boardPx / 2 - 4, h: 22, palBtn: true, active: boosterMode === 'palsmash' });
       }
       const bw = Math.min(82, (Math.min(W, 430) - 24) / 4);
-      const bx0 = (W - bw * 4) / 2, by = H - SAFE.bottom - 62;
+      const bx0 = (W - bw * 4) / 2, by = H - SAFE.bottom - 56;
       BOOSTERS_DEF.forEach((bm, k) => {
-        list.push({ id: 'b_' + bm.id, x: bx0 + k * bw + 3, y: by, w: bw - 6, h: 54, booster: bm, count: save.boosters[bm.id] || 0, active: boosterMode === bm.id });
+        list.push({ id: 'b_' + bm.id, x: bx0 + k * bw + 3, y: by, w: bw - 6, h: 50, booster: bm, count: save.boosters[bm.id] || 0, active: boosterMode === bm.id });
       });
     }
   }
@@ -750,23 +750,23 @@ function drawBoard() {
   ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 6;
   const bg = ctx.createLinearGradient(0, boardY, 0, boardY + boardPx);
   bg.addColorStop(0, 'rgba(66,24,96,0.88)'); bg.addColorStop(1, 'rgba(32,10,50,0.92)');
-  ctx.fillStyle = bg; roundRectPath(ctx, boardX - 8, boardY - 8, boardPx + 16, boardPx + 16, 20); ctx.fill();
+  ctx.fillStyle = bg; roundRectPath(ctx, boardX - 4, boardY - 4, boardPx + 8, boardPx + 8, 16); ctx.fill();
   ctx.restore();
   ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-  roundRectPath(ctx, boardX - 8, boardY - 8, boardPx + 16, boardPx + 16, 20); ctx.stroke();
+  roundRectPath(ctx, boardX - 4, boardY - 4, boardPx + 8, boardPx + 8, 16); ctx.stroke();
 
   // 底格 + 果凍底層
   for (let i = 0; i < N; i++) {
     if (!game.mask[i]) continue;
     const r = rowOf(i), c = colOf(i), x = boardX + c * tile, y = boardY + r * tile;
     ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.035)';
-    roundRectPath(ctx, x + 1, y + 1, tile - 2, tile - 2, 8); ctx.fill();
+    roundRectPath(ctx, x + 0.75, y + 0.75, tile - 1.5, tile - 1.5, 7); ctx.fill();
     const jv = disp.jelly[i];
     if (jv > 0) {
       const jg = ctx.createLinearGradient(0, y, 0, y + tile);
       if (jv >= 2) { jg.addColorStop(0, 'rgba(204,142,255,0.78)'); jg.addColorStop(1, 'rgba(136,64,230,0.68)'); }
       else { jg.addColorStop(0, 'rgba(190,132,255,0.50)'); jg.addColorStop(1, 'rgba(130,68,220,0.38)'); }
-      ctx.fillStyle = jg; roundRectPath(ctx, x + 2, y + 2, tile - 4, tile - 4, 8); ctx.fill();
+      ctx.fillStyle = jg; roundRectPath(ctx, x + 1.5, y + 1.5, tile - 3, tile - 3, 7); ctx.fill();
       ctx.strokeStyle = 'rgba(240,210,255,0.7)'; ctx.lineWidth = 1.4; ctx.stroke();
       if (jv >= 2) {
         ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.font = `bold ${Math.round(tile * 0.28)}px sans-serif`;
@@ -821,12 +821,12 @@ function drawBoard() {
     ctx.translate(dx, dy); ctx.scale(v.sx * v.sc * pulse, v.sy * v.sc * pulse);
     const sp = sprites.get(t.c, t.k);
     if (sp) { const dw = sp.width / DPR, dh = sp.height / DPR; ctx.drawImage(sp, -dw / 2, -dh / 2, dw, dh); }
-    else drawPalTile(ctx, 0, 0, tile * 0.4, t.c, t.k);
+    else drawPalTile(ctx, 0, 0, tile * 0.475, t.c, t.k);
     // 特殊糖斜向高光掃過
     if (isSpecial(t.k)) {
       const cyc = ((clock * 0.001 + v.pulse) % 2.4) / 0.55;
       if (cyc < 1) {
-        const sr = tile * 0.41, pos = lerp(-sr * 1.4, sr * 1.4, cyc);
+        const sr = tile * 0.46, pos = lerp(-sr * 1.4, sr * 1.4, cyc);
         ctx.save(); ctx.beginPath(); ctx.arc(0, 0, sr, 0, TAU); ctx.clip(); ctx.rotate(-0.65);
         const sg = ctx.createLinearGradient(pos - sr * 0.35, 0, pos + sr * 0.35, 0);
         sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.62)'); sg.addColorStop(1, 'rgba(255,255,255,0)');
@@ -842,10 +842,10 @@ function drawBoard() {
 }
 
 function drawHUD() {
-  const top = SAFE.top + 8, barX = boardX + 68, barW = Math.max(120, boardPx - 116);
+  const top = SAFE.top + 6, barX = boardX + 64, barW = Math.max(120, boardPx - 112);
   // 左側大步數圓章（低步數 <=5 閃爍提醒）
   const low = game.movesLeft <= 5;
-  const mx = boardX + 30, my = top + 34, mr = 29;
+  const mx = boardX + 28, my = top + 31, mr = 27;
   ctx.save();
   ctx.shadowColor = low ? '#ff3d6e' : 'rgba(0,0,0,0.4)'; ctx.shadowBlur = low ? 16 : 10;
   const mg = ctx.createRadialGradient(mx - 8, my - 10, 4, mx, my, mr);
@@ -896,21 +896,21 @@ function drawHUD() {
   });
 
   // 目標膠囊列
-  const gy = top + 46, gw = game.goals.length > 1 ? (barW - 8) / 2 : barW;
+  const gy = top + 44, gw = game.goals.length > 1 ? (barW - 8) / 2 : barW;
   game.goals.forEach((g, k) => {
     const gx = barX + k * (gw + 8), gs = goalState(game, g), meta = GOAL_META[g.t];
-    roundRectPath(ctx, gx, gy, gw, 22, 11);
+    roundRectPath(ctx, gx, gy, gw, 21, 10.5);
     ctx.fillStyle = gs.done ? 'rgba(62,190,120,0.45)' : 'rgba(24,8,40,0.55)'; ctx.fill();
     ctx.strokeStyle = gs.done ? '#7ff0a4' : 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif";
     ctx.fillStyle = gs.done ? '#d4ffdf' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const icon = g.t === 'color' ? '●' : meta.icon;
     const txt = gs.done ? `✓ ${meta.name}` : (g.t === 'score' ? `${icon} ${gs.cur}/${gs.need}` : `${icon} ${meta.name} ${gs.rem}`);
-    ctx.fillText(txt, gx + gw / 2, gy + 11.5);
+    ctx.fillText(txt, gx + gw / 2, gy + 11);
   });
 
   // 雙充能條：左＝彩虹充能（P0）、右＝萌寵重擊（P1；集滿後由按鈕層繪製閃耀觸發鈕）
-  const cy = SAFE.top + 80, halfW = boardPx / 2 - 4, chH = 24;
+  const cy = SAFE.top + 74, halfW = boardPx / 2 - 4, chH = 22;
   const rProg = clamp01(game.rainbowCharge / Math.max(1, game.rainbowMax));
   const rg = ctx.createLinearGradient(boardX, 0, boardX + halfW, 0);
   rg.addColorStop(0, '#ff6ea6'); rg.addColorStop(0.5, '#ffe066'); rg.addColorStop(1, '#58e2ff');
@@ -934,7 +934,7 @@ function drawHUD() {
   if (low && !resultModal && !preLevelModal && !sugarActive) {
     const pa = 0.25 + 0.35 * Math.abs(Math.sin(clock * 0.008));
     ctx.save(); ctx.strokeStyle = `rgba(255,64,108,${pa.toFixed(2)})`; ctx.lineWidth = 4;
-    roundRectPath(ctx, boardX - 9, boardY - 9, boardPx + 18, boardPx + 18, 22); ctx.stroke(); ctx.restore();
+    roundRectPath(ctx, boardX - 5, boardY - 5, boardPx + 10, boardPx + 10, 18); ctx.stroke(); ctx.restore();
   }
 
   if (boosterMode) {
@@ -1217,10 +1217,10 @@ function resize() {
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
   SAFE = readSafeInsets();
-  const topPad = SAFE.top + 114, botPad = SAFE.bottom + 80;
-  const side = Math.min(W - 20, H - topPad - botPad);
-  tile = Math.floor(side / GW);
-  boardPx = tile * GW;
+  const topPad = SAFE.top + 104, botPad = SAFE.bottom + 66;
+  const side = Math.min(W - 8, H - topPad - botPad);
+  tile = side / GW;
+  boardPx = side;
   boardX = Math.round((W - boardPx) / 2);
   boardY = Math.round(topPad + (H - topPad - botPad - boardPx) / 2);
   bgCache.key = '';

@@ -317,17 +317,17 @@ export function createSpriteCache() {
   let cachedTile = -1;
   const map = new Map();
   function ensure(tile, dpr) {
-    const px = Math.ceil(tile * 1.36 * dpr);
+    const px = Math.ceil(tile * 1.46 * dpr);
     if (cachedTile === px) return;
     cachedTile = px; map.clear();
-    const r = tile * 0.40;
+    const r = tile * 0.475;
     const make = (c, k) => {
       if (typeof document === 'undefined') return null;
       const cv = document.createElement('canvas');
       cv.width = px; cv.height = px;
       const g = cv.getContext('2d');
       g.scale(dpr, dpr);
-      const half = (tile * 1.36) / 2;
+      const half = (tile * 1.46) / 2;
       drawPalTile(g, half, half, r, c, k);
       return cv;
     };
@@ -346,7 +346,7 @@ export function createSpriteCache() {
 }
 
 export function drawFrostBlock(g, x, y, tile, layers) {
-  const s = tile * 0.45;
+  const s = tile * 0.48;
   g.save(); g.translate(x, y);
   roundRectPath(g, -s, -s, s * 2, s * 2, s * 0.28);
   const bg = g.createLinearGradient(-s, -s, s, s);
@@ -367,7 +367,7 @@ export function drawFrostBlock(g, x, y, tile, layers) {
 }
 
 export function drawChocoBlock(g, x, y, tile) {
-  const s = tile * 0.45;
+  const s = tile * 0.48;
   g.save(); g.translate(x, y);
   roundRectPath(g, -s, -s, s * 2, s * 2, s * 0.24);
   const bg = g.createLinearGradient(-s, -s, s, s);
@@ -382,7 +382,7 @@ export function drawChocoBlock(g, x, y, tile) {
 }
 
 export function drawLockOverlay(g, x, y, tile) {
-  const s = tile * 0.44;
+  const s = tile * 0.47;
   g.save(); g.translate(x, y);
   g.strokeStyle = '#351b47'; g.lineWidth = 4;
   roundRectPath(g, -s, -s, s * 2, s * 2, s * 0.26); g.stroke();
