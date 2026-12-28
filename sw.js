@@ -1,5 +1,5 @@
 // 《果凍萌寵 Jelly Pals》Service Worker (network-first)
-const CACHE = 'jellypals-v6';
+const CACHE = 'jellypals-v7';
 const ASSETS = [
   './',
   './index.html',

@@ -119,6 +119,8 @@ let idleMs = 0;
 let hudPulse = 0;
 let liveStars = 0;
 let starPopTimers = [0, 0, 0];
+let goalPopTimers = [0, 0];
+let dragDX = 0, dragDY = 0, dragPullCell = -1;
 let winStarAnim = 0;
 let winStarSfxDone = 0;
 let palReadyAnnounced = false;
@@ -226,6 +228,43 @@ function checkLiveStars(scoreVal) {
   }
 }
 
+function goalTargetPos(k) {
+  const barX = boardX + 64, barW = Math.max(120, boardPx - 112);
+  const gy = SAFE.top + 50;
+  const cnt = game ? Math.max(1, game.goals.length) : 1;
+  const gw = cnt > 1 ? (barW - 8) / 2 : barW;
+  const i = clamp(k, 0, cnt - 1);
+  return { x: barX + i * (gw + 8) + gw / 2, y: gy + 10.5 };
+}
+function goalIndexFor(type, color = -1) {
+  if (!game) return -1;
+  return game.goals.findIndex((g) => g.t === type && (type !== 'color' || g.c === color));
+}
+function drawGoalIcon(c, gx, gy, size, g) {
+  c.save();
+  if (g.t === 'color') {
+    drawPalTile(c, gx, gy, size * 0.48, g.c, K.NORMAL);
+  } else if (g.t === 'ingr') {
+    drawPalTile(c, gx, gy, size * 0.46, 0, K.INGR);
+  } else if (g.t === 'jelly') {
+    const s = size * 0.38;
+    const jg = c.createLinearGradient(0, gy - s, 0, gy + s);
+    jg.addColorStop(0, '#d89eff'); jg.addColorStop(1, '#8c3ee8');
+    c.fillStyle = jg; roundRectPath(c, gx - s, gy - s, s * 2, s * 2, 4); c.fill();
+    c.strokeStyle = '#f2dcff'; c.lineWidth = 1.2; c.stroke();
+  } else if (g.t === 'frost') {
+    drawFrostBlock(c, gx, gy, size * 0.9, 1);
+  } else if (g.t === 'choco') {
+    drawChocoBlock(c, gx, gy, size * 0.9);
+  } else if (g.t === 'lock') {
+    drawLockOverlay(c, gx, gy, size * 0.85);
+  } else {
+    starPath(c, gx, gy, size * 0.44, size * 0.2, 5);
+    c.fillStyle = '#FFD23E'; c.fill();
+  }
+  c.restore();
+}
+
 /* ---------- 動畫階段播放器 ---------- */
 async function playPhases(phases, ep) {
   for (const ph of phases) {
@@ -277,18 +316,25 @@ async function playPhases(phases, ep) {
       if (ph.hits.choco.length || ph.hits.lock.length) sfxChoco();
       if (ph.spawned.length) sfxSpecialCreate();
 
-      // 目標飛球到頂部 HUD
-      const ex = boardX + boardPx * 0.72, ey = SAFE.top + 38;
-      for (const ji of ph.hits.jelly) vfx.spawnFlyer(boardX + cellX(colOf(ji)), boardY + cellY(rowOf(ji)), ex, ey, '#d69eff');
-      for (const fi of ph.hits.frost) { vfx.spawnIce(boardX + cellX(colOf(fi)), boardY + cellY(rowOf(fi)), tile); vfx.spawnFlyer(boardX + cellX(colOf(fi)), boardY + cellY(rowOf(fi)), ex, ey, '#ffffff'); }
-      for (const ci of ph.hits.choco) { vfx.spawnDebris(boardX + cellX(colOf(ci)), boardY + cellY(rowOf(ci)), tile, 'choco'); vfx.spawnFlyer(boardX + cellX(colOf(ci)), boardY + cellY(rowOf(ci)), ex, ey, '#c98548'); }
-      for (const li of ph.hits.lock) { vfx.spawnDebris(boardX + cellX(colOf(li)), boardY + cellY(rowOf(li)), tile, 'lock'); vfx.spawnFlyer(boardX + cellX(colOf(li)), boardY + cellY(rowOf(li)), ex, ey, '#d9b5ff'); }
+      // 目標飛球到對應頂部目標膠囊（抵達時彈跳回饋）
+      const jTag = goalIndexFor('jelly'), jPos = jTag >= 0 ? goalTargetPos(jTag) : { x: boardX + boardPx * 0.72, y: SAFE.top + 38 };
+      const fTag = goalIndexFor('frost'), fPos = fTag >= 0 ? goalTargetPos(fTag) : { x: boardX + boardPx * 0.72, y: SAFE.top + 38 };
+      const cTag = goalIndexFor('choco'), cPos = cTag >= 0 ? goalTargetPos(cTag) : { x: boardX + boardPx * 0.72, y: SAFE.top + 38 };
+      const lTag = goalIndexFor('lock'),  lPos = lTag >= 0 ? goalTargetPos(lTag) : { x: boardX + boardPx * 0.72, y: SAFE.top + 38 };
+      for (const ji of ph.hits.jelly) vfx.spawnFlyer(boardX + cellX(colOf(ji)), boardY + cellY(rowOf(ji)), jPos.x, jPos.y, '#d69eff', jTag);
+      for (const fi of ph.hits.frost) { vfx.spawnIce(boardX + cellX(colOf(fi)), boardY + cellY(rowOf(fi)), tile); vfx.spawnFlyer(boardX + cellX(colOf(fi)), boardY + cellY(rowOf(fi)), fPos.x, fPos.y, '#ffffff', fTag); }
+      for (const ci of ph.hits.choco) { vfx.spawnDebris(boardX + cellX(colOf(ci)), boardY + cellY(rowOf(ci)), tile, 'choco'); vfx.spawnFlyer(boardX + cellX(colOf(ci)), boardY + cellY(rowOf(ci)), cPos.x, cPos.y, '#c98548', cTag); }
+      for (const li of ph.hits.lock) { vfx.spawnDebris(boardX + cellX(colOf(li)), boardY + cellY(rowOf(li)), tile, 'lock'); vfx.spawnFlyer(boardX + cellX(colOf(li)), boardY + cellY(rowOf(li)), lPos.x, lPos.y, '#d9b5ff', lTag); }
 
       for (const rm of ph.removed) {
         const cx = boardX + cellX(colOf(rm.i)), cy = boardY + cellY(rowOf(rm.i));
         vfx.spawnBurst(cx, cy, rm.c >= 0 ? rm.c : 2, tile, cnt > 12 ? 4 : 7);
         vfx.pushPop(rowOf(rm.i), colOf(rm.i), rm.c >= 0 ? rm.c : 2, tile);
-        if (game.goalColors.has(rm.c)) vfx.spawnFlyer(cx, cy, ex, ey, PALETTE[rm.c].light);
+        if (game.goalColors.has(rm.c)) {
+          const gTag = goalIndexFor('color', rm.c);
+          const gPos = gTag >= 0 ? goalTargetPos(gTag) : { x: boardX + boardPx * 0.72, y: SAFE.top + 38 };
+          vfx.spawnFlyer(cx, cy, gPos.x, gPos.y, PALETTE[rm.c].light, gTag);
+        }
         const v = visTiles.get(rm.id);
         if (v) tween(v, { sc: 0, alpha: 0, sx: 1.25, sy: 0.75 }, 140, easeInQuad);
       }
@@ -463,9 +509,9 @@ async function applyBooster(id) {
 }
 
 /* ---------- 世界地圖慣性滑動 ---------- */
-const MAP_STEP = 88;
+const MAP_STEP = 90;
 let mapScroll = 0, mapVel = 0, mapSamples = [];
-const mapTopPad = () => SAFE.top + 162;
+const mapTopPad = () => SAFE.top + 150;
 const mapMinScroll = () => Math.min(0, H - (mapTopPad() + (TOTAL_LEVELS - 1) * MAP_STEP + 150 + SAFE.bottom));
 const mapNodeX = (lv) => W / 2 + Math.sin(lv * 0.92) * Math.min(92, W * 0.22);
 const mapNodeY = (lv) => mapTopPad() + (lv - 1) * MAP_STEP + mapScroll;
@@ -501,12 +547,17 @@ function getButtons() {
   } else if (scene === 'game') {
     list.push({ id: 'pause', x: W - 48 - SAFE.right, y: SAFE.top + 8, w: 36, h: 36, label: '❚❚', icon: true });
     if (preLevelModal) {
-      list.push({ id: 'pre_go', x: cx - 110, y: H * 0.56, w: 220, h: 56, label: '開始挑戰 ▶', primary: true });
-      list.push({ id: 'tomap',  x: cx - 110, y: H * 0.56 + 68, w: 220, h: 46, label: '回地圖' });
+      const pTop = Math.max(SAFE.top + 56, H * 0.25);
+      const btnY = pTop + 148 + (game ? game.goals.length : 1) * 44;
+      list.push({ id: 'pre_go', x: cx - 110, y: btnY, w: 220, h: 54, label: '開始挑戰 ▶', primary: true });
+      list.push({ id: 'tomap',  x: cx - 110, y: btnY + 64, w: 220, h: 44, label: '回地圖' });
     } else if (resultModal) {
-      if (resultModal.win && curLevelId < TOTAL_LEVELS) list.push({ id: 'next', x: cx - 110, y: H * 0.62, w: 220, h: 56, label: '下一關 ▶', primary: true });
-      list.push({ id: 'retry', x: cx - 110, y: H * 0.62 + (resultModal.win && curLevelId < TOTAL_LEVELS ? 68 : 0), w: 220, h: 50, label: resultModal.win ? '再玩一局' : '重新挑戰', primary: !resultModal.win });
-      list.push({ id: 'tomap', x: cx - 110, y: H * 0.62 + (resultModal.win && curLevelId < TOTAL_LEVELS ? 128 : 62), w: 220, h: 46, label: '回地圖' });
+      const hasNext = resultModal.win && curLevelId < TOTAL_LEVELS;
+      const rTop = Math.max(SAFE.top + 56, H * 0.22);
+      const btnY = rTop + (resultModal.win ? (resultModal.boss ? 216 : 190) : 148);
+      if (hasNext) list.push({ id: 'next', x: cx - 110, y: btnY, w: 220, h: 54, label: '下一關 ▶', primary: true });
+      list.push({ id: 'retry', x: cx - 110, y: btnY + (hasNext ? 64 : 0), w: 220, h: 48, label: resultModal.win ? '再玩一局' : '重新挑戰', primary: !resultModal.win });
+      list.push({ id: 'tomap', x: cx - 110, y: btnY + (hasNext ? 120 : 58), w: 220, h: 44, label: '回地圖' });
     } else if (paused) {
       list.push({ id: 'resume', x: cx - 110, y: H * 0.40, w: 220, h: 54, label: '繼續遊戲', primary: true });
       list.push({ id: 'retry',  x: cx - 110, y: H * 0.40 + 66, w: 220, h: 48, label: '重新開始' });
@@ -600,6 +651,7 @@ function onDown(e) {
       return;
     }
     downCell = ci; downX = p.x; downY = p.y; swiped = false; idleMs = 0;
+    dragPullCell = busy ? -1 : ci; dragDX = 0; dragDY = 0;
   }
 }
 function onMove(e) {
@@ -616,8 +668,15 @@ function onMove(e) {
   }
   if (scene === 'game' && downCell >= 0 && !swiped) {
     const dx = p.x - downX, dy = p.y - downY;
-    if (Math.hypot(dx, dy) >= tile * 0.36) {
+    // 橡皮糖拖曳預覽：先跟著手指微微拉動＋抬起放大，跨過 0.42 格才觸發交換
+    if (!busy && !boosterMode) {
+      const cap = tile * 0.34;
+      if (Math.abs(dx) >= Math.abs(dy)) { dragDX = clamp(dx * 0.72, -cap, cap); dragDY = 0; }
+      else { dragDX = 0; dragDY = clamp(dy * 0.72, -cap, cap); }
+    }
+    if (Math.hypot(dx, dy) >= tile * 0.42) {
       swiped = true;
+      dragPullCell = -1; dragDX = 0; dragDY = 0;
       const r = rowOf(downCell), c = colOf(downCell);
       let nr = r, nc = c;
       if (Math.abs(dx) > Math.abs(dy)) nc += dx > 0 ? 1 : -1;
@@ -638,6 +697,7 @@ function onMove(e) {
 function onUp(e) {
   if (!ptrDown) return;
   ptrDown = false;
+  dragPullCell = -1; dragDX = 0; dragDY = 0;
   if (scene === 'map') {
     if (!mapMoved) {
       const t = e.changedTouches ? e.changedTouches[0] : e;
@@ -717,9 +777,9 @@ function drawButton(b) {
     ctx.restore();
     ctx.lineWidth = 1.6; ctx.strokeStyle = b.active ? '#fff' : `rgba(255,255,255,${0.55 + pulse * 0.4})`;
     roundRectPath(ctx, b.x, b.y, b.w, b.h, 12); ctx.stroke();
-    ctx.fillStyle = '#3b1500'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif";
-    ctx.fillText(b.active ? '🐾 點擊棋格重擊！' : '⚡ 點擊施放萌寵重擊！', b.x + b.w / 2, b.y + b.h / 2 + 0.5);
+    ctx.fillStyle = '#3b1028'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = "bold 10.5px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText(b.active ? '🎯 點擊棋格重擊！' : '⚡ 施放萌寵重擊！', b.x + b.w / 2, b.y + b.h / 2 + 0.5);
     return;
   }
   if (b.booster) {
@@ -734,7 +794,15 @@ function drawButton(b) {
     roundRectPath(ctx, b.x, b.y, b.w, b.h, r); ctx.stroke();
     ctx.save(); ctx.globalAlpha = out ? 0.42 : 1;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '19px sans-serif'; ctx.fillText(b.booster.icon, cx, b.y + b.h * 0.38);
+    if (b.booster.id === 'addmoves') {
+      ctx.fillStyle = '#ffe066';
+      ctx.beginPath(); ctx.arc(cx, b.y + b.h * 0.37, 11, 0, TAU); ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.fillStyle = '#5c2000'; ctx.font = 'bold 11px sans-serif';
+      ctx.fillText('+5', cx, b.y + b.h * 0.38);
+    } else {
+      ctx.font = '19px sans-serif'; ctx.fillText(b.booster.icon, cx, b.y + b.h * 0.38);
+    }
     ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif"; ctx.fillStyle = b.active ? '#5c2a00' : '#f7e4ff';
     ctx.fillText(b.booster.name, cx, b.y + b.h * 0.76);
     ctx.restore();
@@ -810,41 +878,96 @@ function drawBoard() {
     ctx.restore();
   }
 
-  // 選取框 & 聰明提示呼吸環
+  // 選取框 & 活躍靜置提示（金色光環＋朝交換方向微微搖擺＋雙向箭頭）
   if (selCell >= 0) {
     const x = boardX + colOf(selCell) * tile, y = boardY + rowOf(selCell) * tile;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; roundRectPath(ctx, x + 2, y + 2, tile - 4, tile - 4, 8); ctx.stroke();
   }
-  if (idleMs >= 4500 && hintMove && !busy && !preLevelModal && !resultModal) {
-    const a = 0.35 + 0.4 * Math.sin(clock * 0.007);
-    ctx.strokeStyle = `rgba(255,240,140,${a.toFixed(2)})`; ctx.lineWidth = 3;
+  const showHint = idleMs >= 4000 && hintMove && !busy && !preLevelModal && !resultModal;
+  const hA = showHint ? hintMove[0] : -1, hB = showHint ? hintMove[1] : -1;
+  const hWave = showHint ? Math.sin(clock * 0.0085) : 0;
+  const hDirX = showHint ? Math.sign(colOf(hB) - colOf(hA)) : 0;
+  const hDirY = showHint ? Math.sign(rowOf(hB) - rowOf(hA)) : 0;
+  if (showHint) {
+    const a = 0.48 + 0.42 * Math.abs(hWave);
+    ctx.save();
+    ctx.shadowColor = '#ffd84d'; ctx.shadowBlur = 12;
+    ctx.strokeStyle = `rgba(255,238,110,${a.toFixed(2)})`; ctx.lineWidth = 3.2;
     for (const hi of hintMove) {
-      roundRectPath(ctx, boardX + colOf(hi) * tile + 3, boardY + rowOf(hi) * tile + 3, tile - 6, tile - 6, 8); ctx.stroke();
+      roundRectPath(ctx, boardX + colOf(hi) * tile + 2, boardY + rowOf(hi) * tile + 2, tile - 4, tile - 4, 9); ctx.stroke();
     }
+    ctx.restore();
   }
 
+  // 裁切棋盤內部：防止上方掉落的新糖果像競品那樣浮在 HUD 上
+  ctx.save();
+  roundRectPath(ctx, boardX - 2, boardY - 2, boardPx + 4, boardPx + 4, 14);
+  ctx.clip();
+
   // 萌寵棋子 + 障礙物
-  for (let i = 0; i < N; i++) {
-    if (!game.mask[i]) continue;
+  let pullNeighbor = -1;
+  if (dragPullCell >= 0 && (Math.abs(dragDX) > 3 || Math.abs(dragDY) > 3)) {
+    const nr = rowOf(dragPullCell) + (Math.abs(dragDY) > Math.abs(dragDX) ? Math.sign(dragDY) : 0);
+    const nc = colOf(dragPullCell) + (Math.abs(dragDX) >= Math.abs(dragDY) ? Math.sign(dragDX) : 0);
+    if (nr >= 0 && nr < GH && nc >= 0 && nc < GW) pullNeighbor = idx(nr, nc);
+  }
+  const drawOneCell = (i) => {
+    if (!game.mask[i]) return;
     const x = boardX + cellX(colOf(i)), y = boardY + cellY(rowOf(i));
-    if (disp.frost[i] > 0) { drawFrostBlock(ctx, x, y, tile, disp.frost[i]); continue; }
-    if (disp.choco[i] > 0) { drawChocoBlock(ctx, x, y, tile); continue; }
+    if (disp.frost[i] > 0) { drawFrostBlock(ctx, x, y, tile, disp.frost[i]); return; }
+    if (disp.choco[i] > 0) { drawChocoBlock(ctx, x, y, tile); return; }
     const t = disp.tiles[i];
-    if (!t) continue;
+    if (!t) return;
     const v = getVisTile(t, i);
     const armed = t.k === K.WRAP && t.a > 0;
-    const dx = boardX + v.px + (armed ? Math.sin(clock * 0.08) * 1.4 : 0);
-    const dy = boardY + v.py + (armed ? Math.cos(clock * 0.09) * 1.4 : 0);
+    let ox = 0, oy = 0, dragSc = 1;
+    if (i === dragPullCell) { ox = dragDX; oy = dragDY; dragSc = 1.12; }
+    else if (i === pullNeighbor) { ox = -dragDX * 0.35; oy = -dragDY * 0.35; }
+    else if (showHint && (i === hA || i === hB)) {
+      const sgn = i === hA ? 1 : -1;
+      ox = hDirX * sgn * Math.max(0, hWave) * tile * 0.09;
+      oy = hDirY * sgn * Math.max(0, hWave) * tile * 0.09;
+      dragSc = 1 + 0.06 * Math.abs(hWave);
+    }
+    const dx = boardX + v.px + ox + (armed ? Math.sin(clock * 0.08) * 1.4 : 0);
+    const dy = boardY + v.py + oy + (armed ? Math.cos(clock * 0.09) * 1.4 : 0);
     if (armed) {
       ctx.save(); ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 3; ctx.shadowColor = '#ff9a2e'; ctx.shadowBlur = 12;
       ctx.beginPath(); ctx.arc(dx, dy, tile * 0.48, 0, TAU); ctx.stroke(); ctx.restore();
+    } else if (t.k === K.WRAP) {
+      ctx.save(); ctx.strokeStyle = `rgba(255,235,140,${(0.3 + 0.3 * Math.sin(clock * 0.007 + v.pulse)).toFixed(2)})`;
+      ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(dx, dy, tile * 0.47, 0, TAU); ctx.stroke(); ctx.restore();
+    } else if (t.k === K.BOMB) {
+      ctx.save();
+      for (let d = 0; d < 6; d++) {
+        const ang = clock * 0.003 + d * (TAU / 6);
+        ctx.fillStyle = PALETTE[d].light;
+        ctx.beginPath(); ctx.arc(dx + Math.cos(ang) * tile * 0.46, dy + Math.sin(ang) * tile * 0.46, 2.3, 0, TAU); ctx.fill();
+      }
+      ctx.restore();
     }
     const pulse = isSpecial(t.k) ? 1 + 0.03 * Math.sin(clock * 0.005 + v.pulse) : 1;
     ctx.save(); ctx.globalAlpha = v.alpha;
-    ctx.translate(dx, dy); ctx.scale(v.sx * v.sc * pulse, v.sy * v.sc * pulse);
+    ctx.translate(dx, dy); ctx.scale(v.sx * v.sc * pulse * dragSc, v.sy * v.sc * pulse * dragSc);
     const sp = sprites.get(t.c, t.k);
     if (sp) { const dw = sp.width / DPR, dh = sp.height / DPR; ctx.drawImage(sp, -dw / 2, -dh / 2, dw, dh); }
     else drawPalTile(ctx, 0, 0, tile * 0.475, t.c, t.k);
+    // 條紋方向清晰指示箭頭（◀ ▶ / ▲ ▼）
+    if (t.k === K.SH || t.k === K.SV) {
+      const shift = Math.sin(clock * 0.009) * tile * 0.05;
+      ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.strokeStyle = 'rgba(55,15,50,0.65)'; ctx.lineWidth = 1.6;
+      const off = tile * 0.34 + shift, aw = tile * 0.10, ah = tile * 0.09;
+      for (const sgn of [-1, 1]) {
+        ctx.beginPath();
+        if (t.k === K.SH) {
+          ctx.moveTo(sgn * (off + aw), 0); ctx.lineTo(sgn * off, -ah); ctx.lineTo(sgn * off, ah);
+        } else {
+          ctx.moveTo(0, sgn * (off + aw)); ctx.lineTo(-ah, sgn * off); ctx.lineTo(ah, sgn * off);
+        }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
     // 特殊糖斜向高光掃過
     if (isSpecial(t.k)) {
       const cyc = ((clock * 0.001 + v.pulse) % 2.4) / 0.55;
@@ -859,7 +982,30 @@ function drawBoard() {
     }
     ctx.restore();
     if (disp.lock[i] > 0) drawLockOverlay(ctx, dx, dy, tile);
+  };
+  for (let i = 0; i < N; i++) if (i !== dragPullCell) drawOneCell(i);
+  if (dragPullCell >= 0) drawOneCell(dragPullCell);
+
+  // 靜置提示中點雙向箭頭
+  if (showHint) {
+    const mx = boardX + (cellX(colOf(hA)) + cellX(colOf(hB))) / 2;
+    const my = boardY + (cellY(rowOf(hA)) + cellY(rowOf(hB))) / 2;
+    const bob = Math.sin(clock * 0.009) * 2.5;
+    ctx.save(); ctx.translate(mx, my);
+    ctx.fillStyle = '#fff5a0'; ctx.strokeStyle = '#5a2200'; ctx.lineWidth = 2;
+    const d = 5 + bob;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      if (hDirX !== 0) {
+        ctx.moveTo(sgn * (d + 6), 0); ctx.lineTo(sgn * d, -5); ctx.lineTo(sgn * d, 5);
+      } else {
+        ctx.moveTo(0, sgn * (d + 6)); ctx.lineTo(-5, sgn * d); ctx.lineTo(5, sgn * d);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
   }
+  ctx.restore();
 
   vfx.drawBoardFX(ctx, boardX, boardY, tile, boardPx, drawFishIcon);
 }
@@ -918,18 +1064,31 @@ function drawHUD() {
     ctx.fill(); ctx.restore();
   });
 
-  // 目標膠囊列
+  // 目標膠囊列（繪製真實萌寵頭像與障礙圖示＋光珠抵達彈跳）
   const gy = top + 44, gw = game.goals.length > 1 ? (barW - 8) / 2 : barW;
   game.goals.forEach((g, k) => {
     const gx = barX + k * (gw + 8), gs = goalState(game, g), meta = GOAL_META[g.t];
-    roundRectPath(ctx, gx, gy, gw, 21, 10.5);
-    ctx.fillStyle = gs.done ? 'rgba(62,190,120,0.45)' : 'rgba(24,8,40,0.55)'; ctx.fill();
-    ctx.strokeStyle = gs.done ? '#7ff0a4' : 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.2; ctx.stroke();
+    const pop = goalPopTimers[k] > 0 ? 1 + 0.14 * Math.sin((goalPopTimers[k] / 360) * Math.PI) : 1;
+    ctx.save();
+    ctx.translate(gx + gw / 2, gy + 10.5);
+    ctx.scale(pop, pop);
+    roundRectPath(ctx, -gw / 2, -10.5, gw, 21, 10.5);
+    ctx.fillStyle = gs.done ? 'rgba(62,190,120,0.52)' : 'rgba(24,8,40,0.62)'; ctx.fill();
+    ctx.strokeStyle = gs.done ? '#7ff0a4' : (pop > 1.02 ? '#ffe47a' : 'rgba(255,255,255,0.32)'); ctx.lineWidth = 1.3; ctx.stroke();
     ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif";
+    const label = gs.done
+      ? `✓ ${meta.name}`
+      : g.t === 'score'
+        ? `${gs.cur.toLocaleString()}/${gs.need.toLocaleString()}`
+        : g.t === 'color'
+          ? `${PALETTE[g.c].name} ${gs.rem}`
+          : `${meta.name} ${gs.rem}`;
+    const tw = ctx.measureText(label).width;
+    const ix = -(tw / 2) - 4;
+    if (!gs.done) drawGoalIcon(ctx, ix, 0, 17, g);
     ctx.fillStyle = gs.done ? '#d4ffdf' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const icon = g.t === 'color' ? '●' : meta.icon;
-    const txt = gs.done ? `✓ ${meta.name}` : (g.t === 'score' ? `${icon} ${gs.cur}/${gs.need}` : `${icon} ${meta.name} ${gs.rem}`);
-    ctx.fillText(txt, gx + gw / 2, gy + 11);
+    ctx.fillText(label, gs.done ? 0 : 10, 0.5);
+    ctx.restore();
   });
 
   // 雙充能條：左＝彩虹充能（P0）、右＝萌寵重擊（P1；集滿後由按鈕層繪製閃耀觸發鈕）
@@ -938,19 +1097,31 @@ function drawHUD() {
   const rg = ctx.createLinearGradient(boardX, 0, boardX + halfW, 0);
   rg.addColorStop(0, '#ff6ea6'); rg.addColorStop(0.5, '#ffe066'); rg.addColorStop(1, '#58e2ff');
   drawJellyBar(ctx, boardX, cy, halfW, chH, rProg, rg);
-  ctx.fillStyle = '#fff'; ctx.font = "bold 10.5px -apple-system, 'PingFang TC', sans-serif";
+  ctx.font = "bold 10.5px -apple-system, 'PingFang TC', sans-serif";
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(`🌈 彩虹充能 ${game.rainbowCharge}/${game.rainbowMax}`, boardX + halfW / 2, cy + chH / 2 + 0.5);
+  ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(28,8,44,0.82)';
+  const rTxt = `🌈 彩虹充能 ${game.rainbowCharge}/${game.rainbowMax}`;
+  ctx.strokeText(rTxt, boardX + halfW / 2, cy + chH / 2 + 0.5);
+  ctx.fillStyle = '#fff'; ctx.fillText(rTxt, boardX + halfW / 2, cy + chH / 2 + 0.5);
 
-  if (!game.palReady) {
+  if (sugarActive) {
+    const px = boardX + boardPx / 2 + 4;
+    const sgBar = ctx.createLinearGradient(px, 0, px + halfW, 0);
+    sgBar.addColorStop(0, '#ffe066'); sgBar.addColorStop(1, '#ff7ab8');
+    drawJellyBar(ctx, px, cy, halfW, chH, 1, sgBar);
+    ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(40,10,48,0.75)';
+    ctx.strokeText('🎉 甜蜜狂歡中', px + halfW / 2, cy + chH / 2 + 0.5);
+    ctx.fillStyle = '#fff'; ctx.fillText('🎉 甜蜜狂歡中', px + halfW / 2, cy + chH / 2 + 0.5);
+  } else if (!game.palReady) {
     const px = boardX + boardPx / 2 + 4;
     const pProg = clamp01(game.palCharge / Math.max(1, game.palMax));
     const pg = ctx.createLinearGradient(px, 0, px + halfW, 0);
     pg.addColorStop(0, '#ffae42'); pg.addColorStop(1, '#ff6198');
     drawJellyBar(ctx, px, cy, halfW, chH, pProg, pg);
-    ctx.fillStyle = '#fff'; ctx.font = "bold 10.5px -apple-system, 'PingFang TC', sans-serif";
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(`🐾 萌寵重擊 ${game.palCharge}/${game.palMax}`, px + halfW / 2, cy + chH / 2 + 0.5);
+    ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(28,8,44,0.82)';
+    const pTxt = `⚡ 萌寵重擊 ${game.palCharge}/${game.palMax}`;
+    ctx.strokeText(pTxt, px + halfW / 2, cy + chH / 2 + 0.5);
+    ctx.fillStyle = '#fff'; ctx.fillText(pTxt, px + halfW / 2, cy + chH / 2 + 0.5);
   }
 
   // 最後 5 步心跳脈衝邊框警示（Near-Miss 張力）
@@ -985,15 +1156,17 @@ function drawHUD() {
 
 function drawPreLevelModal() {
   ctx.fillStyle = 'rgba(12,4,22,0.58)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 36, 320), px = (W - pw) / 2, py = H * 0.24, ph = H * 0.56 + 132 - py;
+  const pw = Math.min(W - 36, 320), px = (W - pw) / 2, py = Math.max(SAFE.top + 56, H * 0.25);
+  const btnY = py + 148 + game.goals.length * 44;
+  const ph = (btnY + 124) - py;
   drawGlossyPanel(ctx, px, py, pw, ph, 28);
-  drawMascot(ctx, W / 2, py - 6, 78, clock, 'idle');
+  drawMascot(ctx, W / 2, py - 6, 76, clock, 'idle');
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fff'; ctx.font = "bold 28px -apple-system, 'PingFang TC', sans-serif";
-  ctx.fillText(`第 ${curLevelId} 關`, W / 2, py + 58);
+  ctx.fillText(`第 ${curLevelId} 關`, W / 2, py + 54);
   ctx.fillStyle = '#ffe48a'; ctx.font = "bold 13px -apple-system, 'PingFang TC', sans-serif";
-  ctx.fillText(`${game.cfg.chapterName} · 限 ${game.cfg.moves} 步`, W / 2, py + 86);
-  let badgeY = py + 104;
+  ctx.fillText(`${game.cfg.chapterName} · 限 ${game.cfg.moves} 步`, W / 2, py + 82);
+  let badgeY = py + 102;
   if (game.cfg.boss) {
     ctx.fillStyle = '#ffcf70'; ctx.font = "bold 11.5px -apple-system, 'PingFang TC', sans-serif";
     ctx.fillText('👑 萌寵救援挑戰 · 開局贈果凍魚＋條紋', W / 2, badgeY);
@@ -1006,15 +1179,20 @@ function drawPreLevelModal() {
     ctx.fillStyle = '#ffc5e3'; ctx.font = "bold 11px -apple-system, 'PingFang TC', sans-serif";
     ctx.fillText(`🔥 ${save.winStreak} 連勝（滿 5 連勝解鎖超級彩球）`, W / 2, badgeY);
   }
-  // 目標卡片內容
-  let gy = py + 142;
+  // 目標卡片內容（真實頭像/障礙圖示＋無多餘 × 符號）
+  let gy = py + 136;
   for (const g of game.goals) {
     const gs = goalState(game, g), meta = GOAL_META[g.t];
-    roundRectPath(ctx, px + 24, gy - 18, pw - 48, 36, 14);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill();
+    roundRectPath(ctx, px + 22, gy - 18, pw - 44, 36, 14);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill();
+    drawGoalIcon(ctx, px + 46, gy, 28, g);
     ctx.fillStyle = '#fff'; ctx.font = "bold 15px -apple-system, 'PingFang TC', sans-serif";
-    const extra = g.t === 'color' ? `（${PALETTE[g.c].name}）` : '';
-    ctx.fillText(`${meta.icon} ${meta.name}${extra} × ${gs.need}`, W / 2, gy);
+    const text = g.t === 'score'
+      ? `${meta.name} ${gs.need.toLocaleString()}`
+      : g.t === 'color'
+        ? `${meta.name}（${PALETTE[g.c].name}）× ${gs.need}`
+        : `${meta.name} × ${gs.need}`;
+    ctx.fillText(text, W / 2 + 12, gy + 0.5);
     gy += 44;
   }
 }
@@ -1022,9 +1200,10 @@ function drawPreLevelModal() {
 function drawResultModal() {
   ctx.fillStyle = 'rgba(12,4,22,0.58)'; ctx.fillRect(0, 0, W, H);
   const win = resultModal.win;
-  const pw = Math.min(W - 36, 326), px = (W - pw) / 2, py = H * 0.22;
+  const pw = Math.min(W - 36, 326), px = (W - pw) / 2, py = Math.max(SAFE.top + 56, H * 0.22);
   const hasNext = win && curLevelId < TOTAL_LEVELS;
-  const ph = (H * 0.62 + (hasNext ? 190 : 124)) - py;
+  const btnY = py + (win ? (resultModal.boss ? 216 : 190) : 148);
+  const ph = (btnY + (hasNext ? 182 : 118)) - py;
   drawGlossyPanel(ctx, px, py, pw, ph, 28);
   drawMascot(ctx, W / 2, py - 8, 82, clock, win ? 'cheer' : 'idle');
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -1114,26 +1293,33 @@ function drawMap() {
   for (let lv = minLv; lv <= maxLv; lv++) {
     const x = mapNodeX(lv), y = mapNodeY(lv), unlocked = lv <= save.unlocked, st = save.stars[lv - 1] || 0;
     const cfg = getLevel(lv);
-    if ((lv - 1) % 20 === 0) {
+    if (lv > 1 && (lv - 1) % 20 === 0) {
       const cObj = getChapter(lv);
-      roundRectPath(ctx, W / 2 - 120, y - 56, 240, 24, 12);
-      ctx.fillStyle = 'rgba(30,10,48,0.78)'; ctx.fill();
-      ctx.fillStyle = '#ffe98a'; ctx.font = "bold 12px -apple-system, 'PingFang TC', sans-serif";
+      roundRectPath(ctx, W / 2 - 116, y - 70, 232, 22, 11);
+      ctx.fillStyle = 'rgba(30,10,48,0.86)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(255,220,130,0.45)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = '#ffe98a'; ctx.font = "bold 11.5px -apple-system, 'PingFang TC', sans-serif";
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`${cObj.icon} 第 ${cObj.id} 章 · ${cObj.name}`, W / 2, y - 44);
+      ctx.fillText(`${cObj.icon} 第 ${cObj.id} 章 · ${cObj.name}`, W / 2, y - 59);
     }
     ctx.save();
     ctx.beginPath(); ctx.arc(x, y, 24, 0, TAU);
-    ctx.fillStyle = unlocked ? (cfg.boss ? '#ff9d2e' : '#ff4d8d') : 'rgba(120,96,150,0.7)'; ctx.fill();
-    ctx.lineWidth = cfg.boss ? 3 : 2.2; ctx.strokeStyle = unlocked ? '#fff' : 'rgba(255,255,255,0.35)'; ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `bold ${lv >= 100 ? 15 : 17}px sans-serif`;
-    ctx.fillText(unlocked ? String(lv) : '🔒', x, y + 1);
+    ctx.fillStyle = unlocked ? (cfg.boss ? '#ff9d2e' : '#ff4d8d') : 'rgba(105,82,135,0.85)'; ctx.fill();
+    ctx.lineWidth = cfg.boss ? 3 : 2.2; ctx.strokeStyle = unlocked ? '#fff' : 'rgba(255,255,255,0.38)'; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (unlocked) {
+      ctx.fillStyle = '#fff';
+      ctx.font = `bold ${lv >= 100 ? 15 : 17}px sans-serif`;
+      ctx.fillText(String(lv), x, y + 1);
       for (let s = 0; s < 3; s++) {
         ctx.save(); ctx.translate(x + (s - 1) * 14, y - 31);
         starPath(ctx, 0, 0, 6, 2.8, 5); ctx.fillStyle = s < st ? '#FFD23E' : 'rgba(255,255,255,0.4)'; ctx.fill(); ctx.restore();
       }
+    } else {
+      ctx.font = '11px sans-serif'; ctx.fillStyle = '#ffe8a8';
+      ctx.fillText('🔒', x, y - 7);
+      ctx.font = `bold ${lv >= 100 ? 11.5 : 13}px sans-serif`; ctx.fillStyle = 'rgba(255,255,255,0.78)';
+      ctx.fillText(String(lv), x, y + 8);
     }
     ctx.restore();
   }
@@ -1191,7 +1377,7 @@ function render() {
   ctx.restore();
 
   drawHUD();
-  vfx.drawOverlayFX(ctx, W, H, clock);
+  vfx.drawOverlayFX(ctx, W, H, clock, Math.max(SAFE.top + 116, boardY - 26));
   if (preLevelModal) drawPreLevelModal();
   else if (resultModal) drawResultModal();
   else if (paused) {
@@ -1207,9 +1393,13 @@ function render() {
 function tick(dt) {
   if (!paused) clock += dt;
   updateTweens(dt);
-  vfx.update(paused ? 0 : dt, () => { hudPulse = 1; });
+  vfx.update(paused ? 0 : dt, (tag) => {
+    hudPulse = 1;
+    if (tag >= 0 && tag < goalPopTimers.length) goalPopTimers[tag] = 360;
+  });
   if (hudPulse > 0) hudPulse = Math.max(0, hudPulse - dt / 250);
   for (let i = 0; i < 3; i++) if (starPopTimers[i] > 0) starPopTimers[i] = Math.max(0, starPopTimers[i] - dt);
+  for (let i = 0; i < goalPopTimers.length; i++) if (goalPopTimers[i] > 0) goalPopTimers[i] = Math.max(0, goalPopTimers[i] - dt);
   if (resultModal && resultModal.win) {
     winStarAnim += dt;
     const hit = Math.min(resultModal.stars, Math.floor(winStarAnim / 280) + 1);
@@ -1228,6 +1418,7 @@ function tick(dt) {
 let lastTs = 0;
 function loop(ts) {
   requestAnimationFrame(loop);
+  if (W !== window.innerWidth || H !== window.innerHeight) resize();
   if (!lastTs) lastTs = ts;
   const dt = Math.min(60, ts - lastTs); lastTs = ts;
   tick(dt);

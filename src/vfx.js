@@ -119,9 +119,9 @@ export function createVFX(palette) {
     floaters.push({ x, y, vy: -0.95 * tile, txt, t: 0, dur: 700, color, size });
   }
 
-  function spawnFlyer(sx, sy, ex, ey, color) {
+  function spawnFlyer(sx, sy, ex, ey, color, tag = -1) {
     if (flyers.length >= 24) return;
-    flyers.push({ sx, sy, ex, ey, cx: lerp(sx, ex, 0.5) + (sx < ex ? -26 : 26), cy: Math.min(sy, ey) - 34, t: 0, dur: 420, color });
+    flyers.push({ sx, sy, ex, ey, cx: lerp(sx, ex, 0.5) + (sx < ex ? -26 : 26), cy: Math.min(sy, ey) - 34, t: 0, dur: 380, color, tag });
   }
 
   function showBanner(word, sub, color, depth = 3, dur = 1000) {
@@ -159,7 +159,7 @@ export function createVFX(palette) {
     }
     for (let i = flyers.length - 1; i >= 0; i--) {
       flyers[i].t += dt;
-      if (flyers[i].t >= flyers[i].dur) { flyers.splice(i, 1); if (onFlyerArrive) onFlyerArrive(); }
+      if (flyers[i].t >= flyers[i].dur) { const tag = flyers[i].tag; flyers.splice(i, 1); if (onFlyerArrive) onFlyerArrive(tag); }
     }
     if (banner) { banner.t += dt; if (banner.t >= banner.dur) banner = null; }
     if (toast) { toast.t += dt; if (toast.t >= toast.dur) toast = null; }
@@ -299,7 +299,7 @@ export function createVFX(palette) {
     }
   }
 
-  function drawOverlayFX(g, W, H, clock) {
+  function drawOverlayFX(g, W, H, clock, toastY = null) {
     // 飛往 HUD 的目標光珠
     for (const f of flyers) {
       const p = clamp01(f.t / f.dur), e = easeInOutCubic(p), u = 1 - e;
@@ -353,9 +353,10 @@ export function createVFX(palette) {
         else line += ch;
       }
       if (line) lines.push(line);
-      const lh = 22, bh = lines.length * lh + 18;
+      const lh = 22, bh = lines.length * lh + 16;
       const bw = Math.min(maxW, Math.max(...lines.map((l) => g.measureText(l).width)) + 32);
-      const bx = (W - bw) / 2, by = H * 0.50 - bh / 2;
+      const centerY = toastY !== null ? toastY : H * 0.50;
+      const bx = (W - bw) / 2, by = Math.max(12, Math.min(H - bh - 12, centerY - bh / 2));
       g.fillStyle = 'rgba(30, 10, 48, 0.90)';
       g.beginPath();
       const rad = 14;

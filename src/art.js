@@ -63,18 +63,22 @@ export function drawGlossyPanel(g, x, y, w, h, r, cTop = 'rgba(72,30,104,0.94)',
 
 export function drawJellyBar(g, x, y, w, h, prog, fillStyle) {
   const r = h / 2;
-  roundRectPath(g, x, y, w, h, r); g.fillStyle = 'rgba(14,4,26,0.45)'; g.fill();
+  g.save();
+  roundRectPath(g, x, y, w, h, r); g.fillStyle = 'rgba(14,4,26,0.52)'; g.fill();
+  g.save();
+  roundRectPath(g, x, y, w, h, r); g.clip();
   if (prog > 0.01) {
-    const fw = Math.max(h, w * Math.max(0, Math.min(1, prog)));
-    roundRectPath(g, x, y, fw, h, r); g.fillStyle = fillStyle; g.fill();
-    g.save(); roundRectPath(g, x, y, fw, h, r); g.clip();
-    g.fillStyle = 'rgba(255,255,255,0.42)';
-    roundRectPath(g, x + r * 0.45, y + h * 0.14, Math.max(0, fw - r * 0.9), h * 0.34, h * 0.17);
+    const fw = w * Math.max(0, Math.min(1, prog));
+    g.fillStyle = fillStyle;
+    roundRectPath(g, x, y, Math.max(h * 0.55, fw), h, Math.min(r, fw * 0.6));
     g.fill();
-    g.restore();
+    g.fillStyle = 'rgba(255,255,255,0.34)';
+    g.fillRect(x, y + h * 0.12, fw, h * 0.30);
   }
-  g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.22)';
+  g.restore();
+  g.lineWidth = 1.2; g.strokeStyle = 'rgba(255,255,255,0.28)';
   roundRectPath(g, x, y, w, h, r); g.stroke();
+  g.restore();
 }
 
 function drawPalBodyPath(g, cx, cy, r, c) {
