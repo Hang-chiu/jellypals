@@ -13,11 +13,19 @@ import {
   drawChocoBlock, drawLockOverlay, drawMascot,
 } from './art.js';
 import {
-  isSoundOn, setSound, unlockAudio, tickBGM, resetTurnVoice, playVoice,
+  isSoundOn, setSound, isHapticOn, setHaptic, unlockAudio, tickBGM, resetTurnVoice, playVoice,
   sfxTap, sfxInvalid, sfxPop, sfxStriped, sfxWrapped, sfxBomb, sfxZap,
   sfxFishSwim, sfxJelly, sfxFrost, sfxChoco, sfxSpecialCreate, sfxStarEarn,
-  sfxFirework, sfxCandyLand, sfxWin, sfxLose, haptic,
+  sfxFirework, sfxCandyLand, sfxWin, sfxLose,
+  haptic, hapticTap, hapticSwap, hapticInvalid, hapticPop,
+  hapticSpecialCreate, hapticSpecialBlast, hapticObstacle, hapticStar,
 } from './audio.js';
+import {
+  loadSocial, getSocial, regenHearts, spendHeart, freeMascotRecharge,
+  getLevelRanking, getBeatFriendCallout, getMapFriendPins, claimGiftToken,
+  recordGameEvent, getBadges,
+} from './social.js';
+import { initSocialUI, openSocialModal, isSocialOpen } from './social_ui.js';
 import { createVFX, drawSparkle } from './vfx.js';
 
 const TAU = Math.PI * 2;
@@ -94,8 +102,10 @@ function loadSave() {
   } catch { return def; }
 }
 let save = loadSave();
+loadSocial();
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {} }
 const totalStars = () => save.stars.reduce((a, b) => a + (b || 0), 0);
+const AVA_EMOJIS = ['🐰', '🐱', '🐥', '🐸', '🐳', '🐻'];
 
 /* ---------- 遊戲狀態與視覺快照 ---------- */
 let scene = 'menu'; // menu | map | game | help
@@ -222,6 +232,7 @@ function checkLiveStars(scoreVal) {
     for (let k = liveStars; k < n; k++) {
       starPopTimers[k] = 520;
       sfxStarEarn(k + 1);
+      hapticStar();
       vfx.spawnBurst(boardX + boardPx * ([0.45, 0.75, 1.0][k]), SAFE.top + 40, 2, tile, 6);
     }
     liveStars = n;
@@ -274,7 +285,7 @@ async function playPhases(phases, ep) {
       const va = ta ? getVisTile(ta, ph.a) : null, vb = tb ? getVisTile(tb, ph.b) : null;
       const ax = cellX(colOf(ph.a)), ay = cellY(rowOf(ph.a));
       const bx = cellX(colOf(ph.b)), by = cellY(rowOf(ph.b));
-      if (ph.type === 'swap') sfxTap(); else sfxInvalid();
+      if (ph.type === 'swap') { sfxTap(); hapticSwap(); } else { sfxInvalid(); hapticInvalid(); }
       const ps = [];
       if (va) ps.push(tween(va, { px: bx, py: by }, 125, ph.type === 'swapBack' ? easeOutBack : easeOutCubic));
       if (vb) ps.push(tween(vb, { px: ax, py: ay }, 125, ph.type === 'swapBack' ? easeOutBack : easeOutCubic));
@@ -285,8 +296,11 @@ async function playPhases(phases, ep) {
       if (ph.from >= 0) {
         vfx.pushFX([{ t: 'bolts', i: ph.from, to: ph.cells, c: ph.c }]);
         sfxZap();
+        hapticSpecialBlast('bomb');
+        vfx.flashBoard(0.24, '#fff6d6');
       } else {
         sfxSpecialCreate();
+        hapticSpecialCreate();
       }
       if (ph.reason === 'rainbow') { sfxZap(); vfx.showToast('🌈 彩虹充能滿格！彩球降臨！', 1400); }
       else if (ph.reason === 'chain') vfx.showToast('✨ 連消驚喜！贈送特殊萌寵！', 1200);
@@ -307,14 +321,25 @@ async function playPhases(phases, ep) {
       vfx.pushFX(ph.fx);
       const cnt = ph.removed.length;
       sfxPop(ph.cascade, Math.max(3, cnt));
-      if (ph.fx.some((f) => f.t === 'beam')) sfxStriped();
-      if (ph.fx.some((f) => f.t === 'ring')) sfxWrapped();
-      if (ph.fx.some((f) => f.t === 'fish')) sfxFishSwim();
-      if (ph.fx.some((f) => f.t === 'bolts' || f.t === 'nova')) { sfxBomb(); sfxZap(); }
+      hapticPop(ph.cascade, cnt);
+      const hasBeam = ph.fx.some((f) => f.t === 'beam');
+      const hasRing = ph.fx.some((f) => f.t === 'ring');
+      const hasFish = ph.fx.some((f) => f.t === 'fish');
+      const hasBomb = ph.fx.some((f) => f.t === 'bolts' || f.t === 'nova');
+      if (hasBeam) { sfxStriped(); hapticSpecialBlast('beam'); }
+      if (hasRing) { sfxWrapped(); hapticSpecialBlast('wrap'); vfx.flashBoard(0.22, '#ffe8b0'); }
+      if (hasFish) { sfxFishSwim(); hapticSpecialBlast('fish'); }
+      if (hasBomb) { sfxBomb(); sfxZap(); hapticSpecialBlast('bomb'); vfx.flashBoard(0.32, '#e6f8ff'); }
+      else if (ph.combo) { hapticSpecialBlast('combo'); vfx.flashBoard(0.26, '#fff2c2'); }
+      const hitObs = ph.hits.jelly.length + ph.hits.frost.length + ph.hits.choco.length + ph.hits.lock.length;
       if (ph.hits.jelly.length) sfxJelly();
       if (ph.hits.frost.length) sfxFrost();
       if (ph.hits.choco.length || ph.hits.lock.length) sfxChoco();
-      if (ph.spawned.length) sfxSpecialCreate();
+      if (hitObs > 0) hapticObstacle();
+      if (ph.spawned.length) { sfxSpecialCreate(); hapticSpecialCreate(); }
+      const specCnt = (ph.combo ? 1 : 0) + ph.removed.filter((r) => isSpecial(r.k)).length;
+      const unlockedAchs = recordGameEvent({ clears: cnt, specials: specCnt, bombs: hasBomb ? 1 : 0, cascade: ph.cascade }, save);
+      if (unlockedAchs.length) vfx.showToast(`🏅 達成成就：${unlockedAchs[0].title}！`, 1500);
 
       // 目標飛球到對應頂部目標膠囊（抵達時彈跳回饋）
       const jTag = goalIndexFor('jelly'), jPos = jTag >= 0 ? goalTargetPos(jTag) : { x: boardX + boardPx * 0.72, y: SAFE.top + 38 };
@@ -347,7 +372,7 @@ async function playPhases(phases, ep) {
         vfx.showBanner(HYPE_WORDS[hypeTier] || '無敵!', null, hypeTier >= 5 ? '#7fe2ff' : '#FFD23E', hypeTier, 900);
         playVoice(hypeTier, clock);
       }
-      if (cnt >= 5 || ph.fx.length) vfx.addShake(Math.min(14, 2 + ph.cascade * 1.5 + ph.fx.length * 2), 200);
+      if (cnt >= 3 || ph.fx.length) vfx.addShake(Math.min(14, 1.8 + ph.cascade * 1.4 + ph.fx.length * 2.2), 200);
       checkLiveStars(ph.snap.score);
       await wait(sugarSkipRequested ? 25 : 135);
       if (ep !== epoch) return;
@@ -427,8 +452,10 @@ async function finishAfterMove(res, ep) {
       sugarActive = false;
     }
     const stars = Math.max(1, starsFor(game));
+    const prevBest = save.best[curLevelId - 1] || 0;
+    const beatFriend = getBeatFriendCallout(curLevelId, prevBest, game.score);
     save.stars[curLevelId - 1] = Math.max(save.stars[curLevelId - 1] || 0, stars);
-    save.best[curLevelId - 1] = Math.max(save.best[curLevelId - 1] || 0, game.score);
+    save.best[curLevelId - 1] = Math.max(prevBest, game.score);
     if (curLevelId >= save.unlocked && curLevelId < TOTAL_LEVELS) save.unlocked = curLevelId + 1;
     save.winStreak = (save.winStreak || 0) + 1;
     save.failStreak = 0;
@@ -438,19 +465,22 @@ async function finishAfterMove(res, ep) {
       save.boosters.hammer = Math.min(9, (save.boosters.hammer || 0) + 1);
       save.boosters.freeswap = Math.min(9, (save.boosters.freeswap || 0) + 1);
     }
+    const weeklyGain = Math.max(120, Math.round(game.score / 250)) + stars * 40;
+    const winAchs = recordGameEvent({ win: true, boss: !!game.cfg.boss, winStreak: save.winStreak, score: game.score, stars }, save);
     persist();
     queuedSwap = null;
     winStarAnim = 0; winStarSfxDone = 0;
     sfxWin(); haptic([0, 50, 70, 50, 80, 120]);
     vfx.startConfetti(W, H);
-    resultModal = { win: true, stars, score: game.score, boss: game.cfg.boss, winStreak: save.winStreak };
+    resultModal = { win: true, stars, score: game.score, boss: game.cfg.boss, winStreak: save.winStreak, beatFriend, weeklyGain, newAch: winAchs[0] || null };
   } else if (res.lost) {
     save.winStreak = 0;
     save.failStreak = (save.lastFailLevel === curLevelId ? (save.failStreak || 0) + 1 : 1);
     save.lastFailLevel = curLevelId;
+    spendHeart();
     persist();
     queuedSwap = null;
-    sfxLose(); haptic(180);
+    sfxLose(); haptic([80, 40, 160]);
     resultModal = { win: false, stars: 0, score: game.score };
   } else {
     hintMove = findHint(game);
@@ -530,15 +560,26 @@ function getButtons() {
   const list = [];
   const cx = W / 2;
   const soundBtn = { id: 'sound', x: W - 52 - SAFE.right, y: SAFE.top + 10, w: 40, h: 40, label: isSoundOn() ? '🔊' : '🔇', icon: true };
+  const hapticBtn = { id: 'haptic', x: W - 98 - SAFE.right, y: SAFE.top + 10, w: 40, h: 40, label: isHapticOn() ? '📳' : '📴', icon: true };
+  const badges = getBadges(save);
   if (scene === 'menu') {
-    const by = Math.max(H * 0.54, SAFE.top + 320);
-    list.push({ id: 'play', x: cx - 130, y: by, w: 260, h: 66, label: `▶ 開始冒險（第 ${save.unlocked} 關）`, primary: true });
-    list.push({ id: 'map',  x: cx - 130, y: by + 80, w: 126, h: 50, label: '🗺 地圖選關', accent: true });
-    list.push({ id: 'help', x: cx + 4,   y: by + 80, w: 126, h: 50, label: '📖 玩法介紹' });
+    const so = getSocial();
+    const h = regenHearts();
+    const by = Math.max(H * 0.51, SAFE.top + 312);
+    list.push({ id: 'soc_profile', x: SAFE.left + 12, y: SAFE.top + 10, w: Math.min(182, W - 122 - SAFE.left - SAFE.right), h: 40, label: `${AVA_EMOJIS[so.profile.avatar]} ${so.profile.name.slice(0, 6)} · ❤️${h.count}/${h.max}`, small: true });
+    list.push({ id: 'play', x: cx - 130, y: by, w: 260, h: 62, label: `▶ 開始冒險（第 ${save.unlocked} 關）`, primary: true });
+    list.push({ id: 'map',  x: cx - 130, y: by + 74, w: 126, h: 46, label: '🗺 地圖選關', accent: true });
+    list.push({ id: 'help', x: cx + 4,   y: by + 74, w: 126, h: 46, label: '📖 玩法介紹' });
+    const sw = 82, sx0 = cx - (sw * 3 + 14) / 2;
+    list.push({ id: 'soc_rank',    x: sx0,              y: by + 130, w: sw, h: 42, label: '🏆 排行', small: true });
+    list.push({ id: 'soc_ach',     x: sx0 + sw + 7,     y: by + 130, w: sw, h: 42, label: '🏅 成就', small: true, badge: badges.achievements });
+    list.push({ id: 'soc_friends', x: sx0 + (sw + 7) * 2, y: by + 130, w: sw, h: 42, label: '💌 送禮', small: true, badge: badges.inbox });
+    list.push(hapticBtn);
     list.push(soundBtn);
   } else if (scene === 'map') {
     list.push({ id: 'menu', x: SAFE.left + 12, y: SAFE.top + 10, w: 78, h: 38, label: '‹ 首頁', small: true });
     list.push(soundBtn);
+    list.push({ id: 'soc_rank', x: W - 98 - SAFE.right, y: SAFE.top + 10, w: 40, h: 40, label: '🏆', icon: true, badge: badges.inbox + badges.achievements });
     list.push({ id: 'ch_prev', x: SAFE.left + 12, y: SAFE.top + 56, w: 78, h: 32, label: '◀ 上章', small: true });
     list.push({ id: 'ch_next', x: W - 90 - SAFE.right, y: SAFE.top + 56, w: 78, h: 32, label: '下章 ▶', small: true });
     list.push({ id: 'map_latest', x: cx - 86, y: H - SAFE.bottom - 52, w: 172, h: 40, label: `📍 最新第 ${save.unlocked} 關`, accent: true, small: true });
@@ -547,14 +588,15 @@ function getButtons() {
   } else if (scene === 'game') {
     list.push({ id: 'pause', x: W - 48 - SAFE.right, y: SAFE.top + 8, w: 36, h: 36, label: '❚❚', icon: true });
     if (preLevelModal) {
-      const pTop = Math.max(SAFE.top + 56, H * 0.25);
-      const btnY = pTop + 148 + (game ? game.goals.length : 1) * 44;
+      const pTop = Math.max(SAFE.top + 52, H * 0.22);
+      const btnY = pTop + 190 + (game ? game.goals.length : 1) * 44;
       list.push({ id: 'pre_go', x: cx - 110, y: btnY, w: 220, h: 54, label: '開始挑戰 ▶', primary: true });
       list.push({ id: 'tomap',  x: cx - 110, y: btnY + 64, w: 220, h: 44, label: '回地圖' });
     } else if (resultModal) {
       const hasNext = resultModal.win && curLevelId < TOTAL_LEVELS;
-      const rTop = Math.max(SAFE.top + 56, H * 0.22);
-      const btnY = rTop + (resultModal.win ? (resultModal.boss ? 216 : 190) : 148);
+      const rTop = Math.max(SAFE.top + 52, H * 0.20);
+      const extraLines = resultModal.win ? ((resultModal.boss ? 22 : 0) + (resultModal.beatFriend ? 22 : 0) + 20) : 0;
+      const btnY = rTop + (resultModal.win ? 190 + extraLines : 148);
       if (hasNext) list.push({ id: 'next', x: cx - 110, y: btnY, w: 220, h: 54, label: '下一關 ▶', primary: true });
       list.push({ id: 'retry', x: cx - 110, y: btnY + (hasNext ? 64 : 0), w: 220, h: 48, label: resultModal.win ? '再玩一局' : '重新挑戰', primary: !resultModal.win });
       list.push({ id: 'tomap', x: cx - 110, y: btnY + (hasNext ? 120 : 58), w: 220, h: 44, label: '回地圖' });
@@ -580,8 +622,14 @@ function handleButton(b) {
   unlockAudio();
   if (b.id.startsWith('b_')) { applyBooster(b.id.slice(2)); return; }
   sfxTap();
+  hapticTap();
   switch (b.id) {
     case 'sound': setSound(!isSoundOn()); break;
+    case 'haptic': setHaptic(!isHapticOn()); if (isHapticOn()) hapticPop(2, 4); break;
+    case 'soc_rank': openSocialModal('rank'); break;
+    case 'soc_ach': openSocialModal('ach'); break;
+    case 'soc_friends': openSocialModal('friends'); break;
+    case 'soc_profile': openSocialModal('profile'); break;
     case 'play': startLevel(save.unlocked); break;
     case 'map': case 'tomap': paused = false; preLevelModal = false; resultModal = null; sugarActive = false; busy = false; epoch++; scene = 'map'; jumpMapTo(save.unlocked); break;
     case 'help': scene = 'help'; break;
@@ -589,7 +637,12 @@ function handleButton(b) {
     case 'pause': if (!preLevelModal && !resultModal && !sugarActive) { paused = !paused; queuedSwap = null; } break;
     case 'resume': paused = false; break;
     case 'palsmash': if (game && game.palReady) { boosterMode = boosterMode === 'palsmash' ? null : 'palsmash'; queuedSwap = null; } break;
-    case 'pre_go':
+    case 'pre_go': {
+      const h = regenHearts();
+      if (h.count <= 0) {
+        freeMascotRecharge();
+        vfx.showToast('💖 愛心已免費元氣補滿，開始挑戰！', 1800);
+      }
       preLevelModal = false;
       if (game.bossGifted) {
         sfxFishSwim();
@@ -598,6 +651,7 @@ function handleButton(b) {
       } else if (game.cfg.tip) vfx.showToast(game.cfg.tip, 2200);
       if (game.superBall) sfxZap();
       break;
+    }
     case 'next': startLevel(curLevelId + 1); break;
     case 'retry': startLevel(curLevelId); break;
     case 'ch_prev': { const c = mapCurrentChapter(); jumpMapTo(Math.max(1, (c.id - 2) * 20 + 1)); break; }
@@ -619,6 +673,7 @@ function cellAt(x, y) {
   return (c >= 0 && c < GW && r >= 0 && r < GH) ? idx(r, c) : -1;
 }
 function onDown(e) {
+  if (isSocialOpen()) return;
   unlockAudio();
   const p = evPos(e);
   ptrDown = true;
@@ -641,8 +696,11 @@ function onDown(e) {
       const isPal = boosterMode === 'palsmash';
       const res = isPal ? usePalSmash(game, ci) : useHammer(game, ci);
       boosterMode = null;
-      if (!res) { sfxInvalid(); busy = false; return; }
-      if (isPal) sfxBomb();
+      if (!res) { sfxInvalid(); hapticInvalid(); busy = false; return; }
+      if (isPal) { sfxBomb(); recordGameEvent({ palSmash: true }, save); }
+      hapticSpecialBlast('combo');
+      vfx.flashBoard(0.26, '#ffe9a8');
+      vfx.pushTapRipple(p.x, p.y, '#ffd34d');
       if (!isPal) {
         save.boosters.hammer = Math.max(0, (save.boosters.hammer || 1) - 1);
         persist();
@@ -650,6 +708,8 @@ function onDown(e) {
       playPhases(res.phases, epoch).then(() => finishAfterMove(res, epoch));
       return;
     }
+    hapticTap();
+    vfx.pushTapRipple(p.x, p.y, 'rgba(255,244,180,0.78)');
     downCell = ci; downX = p.x; downY = p.y; swiped = false; idleMs = 0;
     dragPullCell = busy ? -1 : ci; dragDX = 0; dragDY = 0;
   }
@@ -829,8 +889,16 @@ function drawButton(b) {
   ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(255,255,255,0.55)';
   roundRectPath(ctx, b.x, b.y, b.w, b.h, r); ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `bold ${Math.round(b.icon ? 17 : (b.small ? b.h * 0.4 : Math.min(b.h * 0.36, 20)))}px -apple-system, 'PingFang TC', sans-serif`;
+  ctx.font = `bold ${Math.round(b.icon ? 17 : (b.small ? Math.min(b.h * 0.36, 14) : Math.min(b.h * 0.36, 20)))}px -apple-system, 'PingFang TC', sans-serif`;
   ctx.fillText(b.label, cx, cy + 1);
+  if (b.badge > 0) {
+    const rx = b.x + b.w - 4, ry = b.y + 4;
+    ctx.fillStyle = '#ff2e5f';
+    ctx.beginPath(); ctx.arc(rx, ry, 9, 0, TAU); ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(String(b.badge > 9 ? '9+' : b.badge), rx, ry + 0.5);
+  }
 }
 
 function drawBoard() {
@@ -1156,8 +1224,8 @@ function drawHUD() {
 
 function drawPreLevelModal() {
   ctx.fillStyle = 'rgba(12,4,22,0.58)'; ctx.fillRect(0, 0, W, H);
-  const pw = Math.min(W - 36, 320), px = (W - pw) / 2, py = Math.max(SAFE.top + 56, H * 0.25);
-  const btnY = py + 148 + game.goals.length * 44;
+  const pw = Math.min(W - 36, 320), px = (W - pw) / 2, py = Math.max(SAFE.top + 52, H * 0.22);
+  const btnY = py + 190 + game.goals.length * 44;
   const ph = (btnY + 124) - py;
   drawGlossyPanel(ctx, px, py, pw, ph, 28);
   drawMascot(ctx, W / 2, py - 6, 76, clock, 'idle');
@@ -1195,14 +1263,26 @@ function drawPreLevelModal() {
     ctx.fillText(text, W / 2 + 12, gy + 0.5);
     gy += 44;
   }
+  // 本關好友 Top 3 排名條
+  const top3 = getLevelRanking(curLevelId, save).slice(0, 3);
+  if (top3.length) {
+    roundRectPath(ctx, px + 18, gy - 12, pw - 36, 36, 12);
+    ctx.fillStyle = 'rgba(20,6,36,0.52)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,224,138,0.28)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.font = "bold 10.5px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillStyle = '#ffe98a';
+    const summary = top3.map((r, i) => `${['🥇', '🥈', '🥉'][i]}${r.isMe ? '我' : r.name.slice(0, 4)} ${(r.score / 1000).toFixed(1)}k`).join('  ');
+    ctx.fillText(`本關排行  ${summary}`, W / 2, gy + 6.5);
+  }
 }
 
 function drawResultModal() {
   ctx.fillStyle = 'rgba(12,4,22,0.58)'; ctx.fillRect(0, 0, W, H);
   const win = resultModal.win;
-  const pw = Math.min(W - 36, 326), px = (W - pw) / 2, py = Math.max(SAFE.top + 56, H * 0.22);
+  const pw = Math.min(W - 36, 326), px = (W - pw) / 2, py = Math.max(SAFE.top + 52, H * 0.20);
   const hasNext = win && curLevelId < TOTAL_LEVELS;
-  const btnY = py + (win ? (resultModal.boss ? 216 : 190) : 148);
+  const extraLines = win ? ((resultModal.boss ? 22 : 0) + (resultModal.beatFriend ? 22 : 0) + 20) : 0;
+  const btnY = py + (win ? 190 + extraLines : 148);
   const ph = (btnY + (hasNext ? 182 : 118)) - py;
   drawGlossyPanel(ctx, px, py, pw, ph, 28);
   drawMascot(ctx, W / 2, py - 8, 82, clock, win ? 'cheer' : 'idle');
@@ -1228,14 +1308,23 @@ function drawResultModal() {
       }
     }
     ctx.fillStyle = '#f2dcff'; ctx.font = "bold 18px -apple-system, sans-serif";
-    ctx.fillText(`總分 ${resultModal.score.toLocaleString()}`, W / 2, py + 162);
+    ctx.fillText(`總分 ${resultModal.score.toLocaleString()}`, W / 2, py + 158);
+    let ey = py + 180;
+    ctx.fillStyle = '#7fe2ff'; ctx.font = "bold 12px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText(`🏆 聯賽積分 +${resultModal.weeklyGain || 120}`, W / 2, ey); ey += 21;
+    if (resultModal.beatFriend) {
+      ctx.fillStyle = '#ffe98a'; ctx.font = "bold 12.5px -apple-system, 'PingFang TC', sans-serif";
+      ctx.fillText(`🔥 超越好友 ${resultModal.beatFriend.name}（${resultModal.beatFriend.score.toLocaleString()}）！`, W / 2, ey); ey += 21;
+    }
     if (resultModal.boss) {
-      ctx.fillStyle = '#ffd34d'; ctx.font = "bold 13px -apple-system, 'PingFang TC', sans-serif";
-      ctx.fillText('👑 魔王通關獎勵：🔨 小木鎚 +1、🔀 自由換 +1', W / 2, py + 190);
+      ctx.fillStyle = '#ffd34d'; ctx.font = "bold 12px -apple-system, 'PingFang TC', sans-serif";
+      ctx.fillText('👑 魔王獎勵：🔨 小木鎚 +1、🔀 自由換 +1', W / 2, ey);
     }
   } else {
-    ctx.fillStyle = '#f2dcff'; ctx.font = "16px -apple-system, 'PingFang TC', sans-serif";
-    ctx.fillText(`得分 ${resultModal.score.toLocaleString()} · 差一點點就過關！`, W / 2, py + 118);
+    ctx.fillStyle = '#f2dcff'; ctx.font = "15px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText(`得分 ${resultModal.score.toLocaleString()} · 差一點點就過關！`, W / 2, py + 114);
+    ctx.fillStyle = '#ff9ec0'; ctx.font = "bold 12px -apple-system, 'PingFang TC', sans-serif";
+    ctx.fillText(`❤️ 剩餘愛心 ${regenHearts().count}/${regenHearts().max}`, W / 2, py + 134);
   }
 }
 
@@ -1290,6 +1379,7 @@ function drawMap() {
   ctx.strokeStyle = 'rgba(255,130,190,0.85)'; ctx.lineWidth = 5; ctx.setLineDash([10, 12]); ctx.stroke(); ctx.setLineDash([]);
   ctx.restore();
 
+  const friendPins = getMapFriendPins(save);
   for (let lv = minLv; lv <= maxLv; lv++) {
     const x = mapNodeX(lv), y = mapNodeY(lv), unlocked = lv <= save.unlocked, st = save.stars[lv - 1] || 0;
     const cfg = getLevel(lv);
@@ -1320,6 +1410,16 @@ function drawMap() {
       ctx.fillText('🔒', x, y - 7);
       ctx.font = `bold ${lv >= 100 ? 11.5 : 13}px sans-serif`; ctx.fillStyle = 'rgba(255,255,255,0.78)';
       ctx.fillText(String(lv), x, y + 8);
+    }
+    const fps = friendPins[lv];
+    if (fps && fps.length) {
+      const side = x < W / 2 ? 1 : -1;
+      const fx = x + side * 40, fy = y - 2, f0 = fps[0];
+      const pCol = PALETTE[Math.max(0, Math.min(5, f0.avatar | 0))];
+      ctx.fillStyle = pCol.base;
+      ctx.beginPath(); ctx.arc(fx, fy, 13, 0, TAU); ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = f0.isReal ? '#7fe2ff' : '#fff'; ctx.stroke();
+      ctx.font = '13px sans-serif'; ctx.fillText(AVA_EMOJIS[f0.avatar] || '🐰', fx, fy + 1);
     }
     ctx.restore();
   }
@@ -1447,6 +1547,29 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+initSocialUI({
+  getSave: () => save,
+  persistSave: persist,
+  onNotify: (msg) => vfx.showToast(msg, 2200),
+  onTap: () => { unlockAudio(); sfxTap(); hapticTap(); },
+  onReward: () => { sfxSpecialCreate(); hapticStar(); },
+  onClose: () => {},
+});
+// 自動偵測好友分享的禮物連結（?gift=...）
+if (typeof window !== 'undefined' && window.location && window.location.search) {
+  const params = new URLSearchParams(window.location.search);
+  const giftToken = params.get('gift');
+  if (giftToken) {
+    const res = claimGiftToken(giftToken, save);
+    if (res.ok) {
+      persist();
+      vfx.showToast(`🎁 收到 ${res.sender} 的禮物：${res.rewardText}！已加為好友`, 3200);
+    } else if (res.reason === 'already_claimed') {
+      vfx.showToast('這份禮物連結已經領取過囉！', 2200);
+    }
+    try { window.history.replaceState({}, '', window.location.pathname); } catch {}
+  }
+}
 requestAnimationFrame(loop);
 
 if (typeof window !== 'undefined') {

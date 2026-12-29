@@ -4,6 +4,13 @@ import {
   trySwap, useHammer, usePalSmash, boosterShuffle, addMoves, sugarCrush, goalState, isWon,
 } from '../src/engine.js';
 import { TOTAL_LEVELS, getLevel, getStageTheme } from '../src/levels.js';
+import {
+  resetSocialForTest, updateProfile, spendHeart, addHearts, regenHearts,
+  HEART_REGEN_MS, getWeeklyLeaderboard, getOverallLeaderboard, getLevelRanking,
+  getBeatFriendCallout, getMapFriendPins, sendGiftToFriend, claimAllInbox,
+  encodeGiftPayload, decodeGiftPayload, claimGiftToken, recordGameEvent,
+  getAchievementStates, claimAchievement, getBadges,
+} from '../src/social.js';
 
 function blankCfg(extra = {}) {
   return {
@@ -176,7 +183,68 @@ function fillSafeBoard(s) {
   assert.ok(rr2.phases.some((p) => p.type === 'convert' && p.reason === 'rescue'), 'Soft rescue triggers at <=5 moves with failStreak>=2');
 }
 
-// 9. 200 levels sanity
+// 9. Social, leaderboards, achievements, hearts & gift-link tests
+{
+  const t0 = Date.UTC(2026, 11, 30, 8, 0, 0);
+  const so = resetSocialForTest(t0);
+  const testSave = { unlocked: 12, stars: [3, 3, 2, 2], best: [25000, 30000, 18000], boosters: { hammer: 2, freeswap: 1, shuffle: 1, addmoves: 1 }, winStreak: 5 };
+
+  // Daily mailbox gifts exist on fresh start
+  assert.ok(so.inbox.length >= 2, 'Daily league pals deliver gifts on start');
+  const claimed = claimAllInbox(testSave, t0);
+  assert.ok(claimed.ok && claimed.count >= 2, 'claimAllInbox credits gifts');
+
+  // Hearts spend & 15-min auto-regen
+  so.hearts.count = 5;
+  assert.equal(spendHeart(t0), true);
+  assert.equal(so.hearts.count, 4);
+  const reg = regenHearts(t0 + HEART_REGEN_MS + 100);
+  assert.equal(reg.count, 5, 'Heart regenerates after 15 min');
+  addHearts(1, t0);
+  assert.equal(so.hearts.count, 6);
+
+  // Profile & Leaderboards & Map pins
+  updateProfile({ name: '測試王', avatar: 3 });
+  const wBoard = getWeeklyLeaderboard(testSave);
+  assert.ok(wBoard.length >= 13 && wBoard.some((r) => r.isMe && r.name === '測試王'));
+  const oBoard = getOverallLeaderboard(testSave);
+  assert.ok(oBoard[0].stars >= oBoard[oBoard.length - 1].stars);
+  const lvRank = getLevelRanking(1, testSave);
+  assert.ok(lvRank.some((r) => r.isMe && r.score === 25000));
+  const beat = getBeatFriendCallout(1, 0, 999999);
+  assert.ok(beat && beat.name, 'getBeatFriendCallout finds newly overtaken friend');
+  assert.ok(Object.keys(getMapFriendPins(testSave)).length >= 10);
+
+  // Gift sending (daily limit)
+  const fId = 'npc_01';
+  const g1 = sendGiftToFriend(fId, 'heart', t0);
+  assert.equal(g1.ok, true);
+  assert.equal(sendGiftToFriend(fId, 'heart', t0).ok, false, 'Cannot send duplicate heart same day');
+  assert.equal(sendGiftToFriend(fId, 'booster', t0).ok, true, 'Can also send booster gift same day');
+
+  // Shareable gift token encode / decode / claim / dedup
+  const token = encodeGiftPayload({ giftType: 'hammer', save: testSave, now: t0 });
+  const decoded = decodeGiftPayload(token);
+  assert.ok(decoded && decoded.name === '測試王' && decoded.giftType === 'hammer');
+  assert.equal(claimGiftToken(token, testSave, t0).reason, 'self', 'Cannot claim own gift link');
+  const otherSave = { unlocked: 1, stars: [], best: [], boosters: { hammer: 1, freeswap: 1, shuffle: 1, addmoves: 1 } };
+  resetSocialForTest(t0);
+  const c1 = claimGiftToken(token, otherSave, t0);
+  assert.ok(c1.ok && c1.sender === '測試王' && otherSave.boosters.hammer === 2, 'Friend gift link adds real friend & booster');
+  assert.equal(claimGiftToken(token, otherSave, t0).reason, 'already_claimed', 'Gift token is deduplicated');
+
+  // Achievements unlock & claim
+  const unlockedNew = recordGameEvent({ clears: 120, specials: 25, bombs: 5, cascade: 4, win: true, winStreak: 5, score: 50000, stars: 3 }, testSave);
+  assert.ok(unlockedNew.length >= 1, 'recordGameEvent detects newly unlocked achievements');
+  const achBefore = getAchievementStates(testSave).find((a) => a.id === 'cl_100');
+  assert.ok(achBefore && achBefore.unlocked && !achBefore.claimed);
+  const acRes = claimAchievement('cl_100', testSave, t0);
+  assert.ok(acRes.ok);
+  assert.equal(claimAchievement('cl_100', testSave, t0).ok, false, 'Achievement cannot be claimed twice');
+  assert.ok(typeof getBadges(testSave).inbox === 'number');
+}
+
+// 10. 200 levels sanity
 for (let lv = 1; lv <= TOTAL_LEVELS; lv++) {
   const cfg = getLevel(lv);
   assert.equal(cfg.layout.length, N);

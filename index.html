@@ -12,12 +12,56 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <style>
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #260a3c; touch-action: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #260a3c; touch-action: none; font-family: -apple-system, 'PingFang TC', 'Noto Sans TC', system-ui, sans-serif; color: #fff; }
     canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #social-root { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(16, 4, 28, 0.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); touch-action: auto; }
+    #social-root[hidden] { display: none; }
+    .jp-modal { width: 100%; max-width: 430px; max-height: 86vh; display: flex; flex-direction: column; border-radius: 24px; background: linear-gradient(180deg, rgba(78, 28, 114, 0.97), rgba(38, 12, 62, 0.98)); border: 1.5px solid rgba(255, 224, 150, 0.42); box-shadow: 0 20px 56px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.25); overflow: hidden; }
+    .jp-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
+    .jp-title { font-size: 19px; font-weight: 800; color: #ffe98a; letter-spacing: 0.5px; }
+    .jp-close { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
+    .jp-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px 12px; background: rgba(20, 6, 34, 0.45); }
+    .jp-tab { position: relative; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: #e8d2ff; border-radius: 14px; padding: 8px 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform 0.1s; }
+    .jp-tab.active { background: linear-gradient(180deg, #ff9cd0, #ff4384); color: #fff; border-color: #fff; box-shadow: 0 4px 14px rgba(255, 67, 132, 0.45); }
+    .jp-badge { position: absolute; top: -5px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #ff2e5f; border: 1.5px solid #fff; color: #fff; font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+    .jp-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px 16px; touch-action: pan-y; }
+    .jp-seg { display: flex; gap: 6px; margin-bottom: 10px; }
+    .jp-seg button { flex: 1; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.09); color: #f2dcff; border-radius: 11px; padding: 6px 4px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .jp-seg button.active { background: linear-gradient(180deg, #72dcff, #3184e0); color: #fff; border-color: #fff; }
+    .jp-card { display: flex; align-items: center; gap: 10px; padding: 10px 11px; margin-bottom: 8px; border-radius: 14px; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14); }
+    .jp-card.me { background: linear-gradient(90deg, rgba(255, 198, 92, 0.28), rgba(255, 92, 162, 0.24)); border-color: rgba(255, 224, 128, 0.72); }
+    .jp-card.ready { background: linear-gradient(90deg, rgba(84, 214, 134, 0.24), rgba(255, 216, 92, 0.22)); border-color: #82f0a8; }
+    .jp-rank { width: 28px; text-align: center; font-weight: 900; font-size: 15px; color: #ffe48a; flex-shrink: 0; }
+    .jp-ava { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 17px; border: 2px solid rgba(255, 255, 255, 0.72); box-shadow: inset 0 -4px 6px rgba(0, 0, 0, 0.24); }
+    .jp-info { flex: 1; min-width: 0; }
+    .jp-name { font-size: 13.5px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .jp-sub { font-size: 11px; color: #e2c9ff; margin-top: 2px; }
+    .jp-score { font-size: 13px; font-weight: 800; color: #ffe47a; text-align: right; flex-shrink: 0; }
+    .jp-btn { border: 1px solid rgba(255, 255, 255, 0.45); background: linear-gradient(180deg, #ff98c8, #ff4384); color: #fff; border-radius: 12px; padding: 7px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer; flex-shrink: 0; white-space: nowrap; }
+    .jp-btn.gold { background: linear-gradient(180deg, #ffe682, #ff9d2e); color: #471d00; border-color: #fff; }
+    .jp-btn.blue { background: linear-gradient(180deg, #72dcff, #3184e0); color: #fff; }
+    .jp-btn.ghost { background: rgba(255, 255, 255, 0.14); color: #fff; }
+    .jp-btn:disabled { opacity: 0.45; cursor: default; }
+    .jp-prog { height: 7px; border-radius: 999px; background: rgba(16, 4, 28, 0.55); overflow: hidden; margin-top: 5px; }
+    .jp-prog > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #ff8ac6, #ffe066); }
+    .jp-share { padding: 12px; margin-bottom: 12px; border-radius: 16px; background: rgba(255, 214, 112, 0.14); border: 1px solid rgba(255, 224, 138, 0.42); }
+    .jp-share-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .jp-input { width: 100%; padding: 9px 12px; border-radius: 12px; border: 1.5px solid rgba(255, 255, 255, 0.35); background: rgba(16, 4, 28, 0.52); color: #fff; font-size: 15px; font-weight: 700; user-select: text; -webkit-user-select: text; outline: none; }
+    .jp-ava-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 10px 0 14px; }
+    .jp-ava-opt { height: 44px; border-radius: 14px; border: 2px solid transparent; display: flex; align-items: center; justify-content: center; font-size: 20px; cursor: pointer; }
+    .jp-ava-opt.sel { border-color: #ffe682; box-shadow: 0 0 12px rgba(255, 224, 110, 0.7); transform: scale(1.06); }
+    .jp-stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+    .jp-stat { padding: 10px; border-radius: 14px; background: rgba(255, 255, 255, 0.08); text-align: center; }
+    .jp-stat b { display: block; font-size: 18px; color: #ffe47a; }
+    .jp-stat span { font-size: 11px; color: #e2c9ff; }
+    .jp-sec-title { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 800; color: #ffe48a; margin: 10px 0 7px; }
+    .jp-empty { text-align: center; padding: 18px 8px; font-size: 13px; color: #d8bff2; }
+    .jp-me-pin { position: sticky; top: -12px; z-index: 2; padding-top: 4px; background: linear-gradient(180deg, rgba(64,22,96,0.98) 80%, rgba(64,22,96,0)); }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
+  <div id="social-root" hidden></div>
   <script type="module" src="src/main.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

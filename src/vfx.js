@@ -39,6 +39,8 @@ export function createVFX(palette) {
   const effects = [];
   const floaters = [];
   const flyers = [];
+  const ripples = [];
+  let flash = { alpha: 0, color: '#fff', t: 0, dur: 160 };
   let confetti = null;
   let banner = null;
   let toast = null;
@@ -130,6 +132,16 @@ export function createVFX(palette) {
 
   function showToast(txt, dur = 1200) { toast = { txt, t: 0, dur }; }
 
+  function pushTapRipple(x, y, color = 'rgba(255,255,255,0.75)') {
+    if (ripples.length > 12) ripples.shift();
+    ripples.push({ x, y, color, t: 0, dur: 260 });
+  }
+  function flashBoard(alpha = 0.22, color = '#fff6d6') {
+    if (alpha >= flash.alpha * (1 - flash.t / Math.max(1, flash.dur))) {
+      flash = { alpha: Math.min(0.42, alpha), color, t: 0, dur: 160 };
+    }
+  }
+
   function startConfetti(W, H) {
     confetti = [];
     for (let i = 0; i < 48; i++) {
@@ -160,6 +172,14 @@ export function createVFX(palette) {
     for (let i = flyers.length - 1; i >= 0; i--) {
       flyers[i].t += dt;
       if (flyers[i].t >= flyers[i].dur) { const tag = flyers[i].tag; flyers.splice(i, 1); if (onFlyerArrive) onFlyerArrive(tag); }
+    }
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      ripples[i].t += dt;
+      if (ripples[i].t >= ripples[i].dur) ripples.splice(i, 1);
+    }
+    if (flash.alpha > 0) {
+      flash.t += dt;
+      if (flash.t >= flash.dur) flash.alpha = 0;
     }
     if (banner) { banner.t += dt; if (banner.t >= banner.dur) banner = null; }
     if (toast) { toast.t += dt; if (toast.t >= toast.dur) toast = null; }
@@ -376,11 +396,25 @@ export function createVFX(palette) {
         g.restore();
       }
     }
+    // 觸控漣漪回饋環
+    for (const r of ripples) {
+      const p = clamp01(r.t / r.dur), ep = easeOutCubic(p), a = (1 - p) * 0.85;
+      g.save(); g.globalAlpha = a; g.strokeStyle = r.color; g.lineWidth = 3 * (1 - p * 0.65);
+      g.beginPath(); g.arc(r.x, r.y, 10 + ep * 32, 0, TAU); g.stroke();
+      g.restore();
+    }
+    // 強消除／組合短暫閃光衝擊
+    if (flash.alpha > 0) {
+      const p = clamp01(flash.t / flash.dur);
+      g.save(); g.globalAlpha = flash.alpha * (1 - p);
+      g.fillStyle = flash.color; g.fillRect(0, 0, W, H);
+      g.restore();
+    }
   }
 
   return {
     addShake, spawnBurst, spawnIce, spawnDebris, pushFX, pushPop, addFloater,
-    spawnFlyer, showBanner, showToast, startConfetti, clearConfetti,
+    spawnFlyer, showBanner, showToast, pushTapRipple, flashBoard, startConfetti, clearConfetti,
     update, getShakeOffset, drawBoardFX, drawOverlayFX,
     get flyerCount() { return flyers.length; },
   };

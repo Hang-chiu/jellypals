@@ -42,11 +42,18 @@ const STAR_RATES = [1.0, 1.122, 1.26];
 let AC = null, master = null;
 let soundOn = true;
 try { soundOn = localStorage.getItem('jellyPalsSound') !== '0'; } catch {}
+let hapticOn = true;
+try { hapticOn = localStorage.getItem('jellyPalsHaptic') !== '0'; } catch {}
 
 export function isSoundOn() { return soundOn; }
 export function setSound(on) {
   soundOn = !!on;
   try { localStorage.setItem('jellyPalsSound', soundOn ? '1' : '0'); } catch {}
+}
+export function isHapticOn() { return hapticOn; }
+export function setHaptic(on) {
+  hapticOn = !!on;
+  try { localStorage.setItem('jellyPalsHaptic', hapticOn ? '1' : '0'); } catch {}
 }
 
 const bgm = {
@@ -325,4 +332,53 @@ export function sfxLose() {
   if (playSample('lose', { gain: 0.52, rate: 1 })) return;
   tone({ type: 'sawtooth', freq: 320, glideTo: 115, decay: 520, dur: 600, gain: 0.2, filter: { type: 'lowpass', freq: 1200 } });
 }
-export function haptic(p) { if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(p); } catch {} } }
+// iOS Safari 17.4+ Taptic Engine 後備橋接（無 navigator.vibrate 時以隱藏 switch 觸發微震）
+let iosSwitchLabel = null;
+function iosTick() {
+  if (typeof document === 'undefined' || !document.body) return;
+  try {
+    if (!iosSwitchLabel) {
+      const id = 'jp-haptic-sw';
+      const lbl = document.createElement('label');
+      lbl.htmlFor = id;
+      lbl.setAttribute('aria-hidden', 'true');
+      lbl.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;';
+      const inp = document.createElement('input');
+      inp.type = 'checkbox';
+      inp.id = id;
+      inp.setAttribute('switch', '');
+      inp.tabIndex = -1;
+      lbl.appendChild(inp);
+      document.body.appendChild(lbl);
+      iosSwitchLabel = lbl;
+    }
+    iosSwitchLabel.click();
+  } catch {}
+}
+
+export function haptic(p) {
+  if (!hapticOn) return;
+  if (typeof navigator !== 'undefined' && navigator.vibrate) {
+    try { navigator.vibrate(p); return; } catch {}
+  }
+  iosTick();
+}
+export function hapticTap() { haptic(8); }
+export function hapticSwap() { haptic(12); }
+export function hapticInvalid() { haptic([18, 28, 18]); }
+export function hapticPop(cascade = 1, count = 3) {
+  if (!hapticOn) return;
+  const c = cascade | 0;
+  if (c >= 4) haptic([26, 18, 36, 18, 42]);
+  else if (c === 3) haptic([22, 20, 30]);
+  else if (c === 2) haptic([18, 22, 24]);
+  else haptic(count >= 4 ? 20 : 14);
+}
+export function hapticSpecialCreate() { haptic([16, 24, 28]); }
+export function hapticSpecialBlast(kind = 'beam') {
+  if (kind === 'bomb' || kind === 'combo') haptic([38, 24, 52, 24, 62]);
+  else if (kind === 'wrap') haptic([34, 28, 46]);
+  else haptic([24, 20, 34]);
+}
+export function hapticObstacle() { haptic(16); }
+export function hapticStar() { haptic([18, 24, 28]); }
