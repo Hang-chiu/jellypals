@@ -161,10 +161,16 @@ function updateTweens(dt) {
   }
 }
 
+function triggerWobble(v, amp = 0.20) {
+  if (!v) return;
+  v.wobbleAmp = Math.min(0.32, Math.max(v.wobbleAmp || 0, amp));
+  v.wobblePhase = 0;
+}
+
 function getVisTile(t, i) {
   let v = visTiles.get(t.id);
   if (!v) {
-    v = { px: cellX(colOf(i)), py: cellY(rowOf(i)), sx: 1, sy: 1, sc: 1, alpha: 1, pulse: Math.random() * TAU };
+    v = { px: cellX(colOf(i)), py: cellY(rowOf(i)), sx: 1, sy: 1, sc: 1, alpha: 1, pulse: Math.random() * TAU, wobbleAmp: 0, wobblePhase: 0 };
     visTiles.set(t.id, v);
   }
   return v;
@@ -182,7 +188,7 @@ function syncDispToSnap(snap, spawnNewFromTop = false) {
     if (!visTiles.has(t.id)) {
       const r = rowOf(i), c = colOf(i);
       const startY = spawnNewFromTop ? -tile * 1.2 : cellY(r);
-      visTiles.set(t.id, { px: cellX(c), py: startY, sx: 1, sy: 1, sc: oldSnap ? 0.85 : 1, alpha: 1, pulse: Math.random() * TAU });
+      visTiles.set(t.id, { px: cellX(c), py: startY, sx: 1, sy: 1, sc: oldSnap ? 0.85 : 1, alpha: 1, pulse: Math.random() * TAU, wobbleAmp: 0, wobblePhase: 0 });
     }
   }
   for (const id of [...visTiles.keys()]) if (!seen.has(id)) visTiles.delete(id);
@@ -310,6 +316,7 @@ async function playPhases(phases, ep) {
         if (t) {
           const v = getVisTile(t, i);
           v.sc = 0.35;
+          triggerWobble(v, 0.26);
           tween(v, { sc: 1.08 }, 150, easeOutBack).then(() => tween(v, { sc: 1 }, 90));
           vfx.spawnBurst(boardX + cellX(colOf(i)), boardY + cellY(rowOf(i)), t.c >= 0 ? t.c : 2, tile, 5);
         }
@@ -379,7 +386,17 @@ async function playPhases(phases, ep) {
       syncDispToSnap(ph.snap, false);
       for (const sp of ph.spawned) {
         const v = visTiles.get(sp.id);
-        if (v) { v.sc = 0.25; tween(v, { sc: 1 }, 220, easeOutBack); }
+        if (v) { v.sc = 0.25; triggerWobble(v, 0.26); tween(v, { sc: 1 }, 220, easeOutBack); }
+      }
+      // 消除衝擊波連帶抖動相鄰果凍萌寵（真實 Q 彈連鎖波紋）
+      for (const rm of ph.removed) {
+        const rr = rowOf(rm.i), cc = colOf(rm.i);
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nr = rr + dr, nc = cc + dc;
+          if (nr < 0 || nr >= GH || nc < 0 || nc >= GW) continue;
+          const nt = ph.snap.tiles[idx(nr, nc)];
+          if (nt) triggerWobble(visTiles.get(nt.id), 0.13);
+        }
       }
     } else if (ph.type === 'settle') {
       syncDispToSnap(ph.snap, true);
@@ -393,9 +410,8 @@ async function playPhases(phases, ep) {
         if (dist > 2) {
           const dur = sugarSkipRequested ? 35 : clamp(85 + dist * 0.65, 95, 240);
           anims.push(tween(v, { px: tx, py: ty, sc: 1 }, dur, easeInQuad).then(() => {
-            v.sy = 0.84; v.sx = 1.14;
+            triggerWobble(v, clamp(0.16 + dist / (tile * 10), 0.18, 0.28));
             sfxCandyLand(clock);
-            tween(v, { sy: 1, sx: 1 }, 115, easeOutBack);
           }));
         } else {
           v.px = tx; v.py = ty; v.sc = 1;
@@ -710,6 +726,7 @@ function onDown(e) {
     }
     hapticTap();
     vfx.pushTapRipple(p.x, p.y, 'rgba(255,244,180,0.78)');
+    if (disp && disp.tiles[ci]) triggerWobble(visTiles.get(disp.tiles[ci].id), 0.16);
     downCell = ci; downX = p.x; downY = p.y; swiped = false; idleMs = 0;
     dragPullCell = busy ? -1 : ci; dragDX = 0; dragDY = 0;
   }
@@ -988,8 +1005,13 @@ function drawBoard() {
     if (!t) return;
     const v = getVisTile(t, i);
     const armed = t.k === K.WRAP && t.a > 0;
-    let ox = 0, oy = 0, dragSc = 1;
-    if (i === dragPullCell) { ox = dragDX; oy = dragDY; dragSc = 1.12; }
+    let ox = 0, oy = 0, dragSc = 1, pullSX = 1, pullSY = 1;
+    if (i === dragPullCell) {
+      ox = dragDX; oy = dragDY; dragSc = 1.12;
+      const st = (Math.hypot(dragDX, dragDY) / tile) * 0.22;
+      if (Math.abs(dragDX) >= Math.abs(dragDY)) { pullSX = 1 + st; pullSY = 1 - st * 0.65; }
+      else { pullSY = 1 + st; pullSX = 1 - st * 0.65; }
+    }
     else if (i === pullNeighbor) { ox = -dragDX * 0.35; oy = -dragDY * 0.35; }
     else if (showHint && (i === hA || i === hB)) {
       const sgn = i === hA ? 1 : -1;
@@ -1015,8 +1037,12 @@ function drawBoard() {
       ctx.restore();
     }
     const pulse = isSpecial(t.k) ? 1 + 0.03 * Math.sin(clock * 0.005 + v.pulse) : 1;
+    const breath = Math.sin(clock * 0.0036 + v.pulse) * 0.022;
+    const wob = v.wobbleAmp > 0 ? Math.sin(v.wobblePhase) * v.wobbleAmp : 0;
+    const jx = 1 + breath + wob, jy = 1 - breath - wob;
     ctx.save(); ctx.globalAlpha = v.alpha;
-    ctx.translate(dx, dy); ctx.scale(v.sx * v.sc * pulse * dragSc, v.sy * v.sc * pulse * dragSc);
+    ctx.translate(dx, dy);
+    ctx.scale(v.sx * v.sc * pulse * dragSc * pullSX * jx, v.sy * v.sc * pulse * dragSc * pullSY * jy);
     const sp = sprites.get(t.c, t.k);
     if (sp) { const dw = sp.width / DPR, dh = sp.height / DPR; ctx.drawImage(sp, -dw / 2, -dh / 2, dw, dh); }
     else drawPalTile(ctx, 0, 0, tile * 0.475, t.c, t.k);
@@ -1491,7 +1517,17 @@ function render() {
 
 /* ---------- 主迴圈 ---------- */
 function tick(dt) {
-  if (!paused) clock += dt;
+  if (!paused) {
+    clock += dt;
+    const damp = Math.pow(0.9935, dt);
+    for (const v of visTiles.values()) {
+      if (v.wobbleAmp > 0) {
+        v.wobblePhase += dt * 0.022;
+        v.wobbleAmp *= damp;
+        if (v.wobbleAmp < 0.002) v.wobbleAmp = 0;
+      }
+    }
+  }
   updateTweens(dt);
   vfx.update(paused ? 0 : dt, (tag) => {
     hudPulse = 1;

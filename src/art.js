@@ -10,12 +10,12 @@ const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
 
 export const PALETTE = [
-  { name: '草莓兔', base: '#FF4B7A', light: '#FFA6BE', dark: '#BD1E4A', rim: '#781030', ear: '#FF82A6' },
-  { name: '橘子貓', base: '#FF9326', light: '#FFD08A', dark: '#C95A00', rim: '#823600', ear: '#FFB566' },
-  { name: '檸檬雞', base: '#FFD438', light: '#FFF2A6', dark: '#D49800', rim: '#8A5E00', ear: '#FF8C42' },
-  { name: '青蘋果蛙', base: '#50D164', light: '#A8F2A2', dark: '#22963C', rim: '#115E24', ear: '#8CE886' },
-  { name: '藍莓鯨', base: '#38A8FF', light: '#99DBFF', dark: '#1464B8', rim: '#0B3B78', ear: '#74C7FF' },
-  { name: '葡萄熊', base: '#A85CEB', light: '#D8B0FA', dark: '#7029B8', rim: '#481482', ear: '#C992F5' },
+  { name: '草莓兔', base: '#FF3678', light: '#FFB5CF', dark: '#C81450', rim: '#8F0B38', ear: '#FF6FA0', glow: '#FF9EC8' },
+  { name: '橘子貓', base: '#FF8414', light: '#FFD480', dark: '#D64C00', rim: '#993200', ear: '#FFA94D', glow: '#FFE27A' },
+  { name: '檸檬雞', base: '#FFD61F', light: '#FFF8B8', dark: '#E09600', rim: '#9E6400', ear: '#FF9238', glow: '#FFFFA6' },
+  { name: '青蘋果蛙', base: '#36D658', light: '#B4FFA8', dark: '#139432', rim: '#0B6320', ear: '#7AF282', glow: '#B8FF78' },
+  { name: '藍莓鯨', base: '#20A4FF', light: '#A8E8FF', dark: '#0B62C4', rim: '#083E85', ear: '#68CCFF', glow: '#9CF4FF' },
+  { name: '葡萄熊', base: '#A44AFF', light: '#E2B8FF', dark: '#6A1EC2', rim: '#47108A', ear: '#C884FF', glow: '#F0B8FF' },
 ];
 
 export function roundRectPath(g, x, y, w, h, r) {
@@ -100,18 +100,21 @@ function drawPalBodyPath(g, cx, cy, r, c) {
 
 function drawPalEars(g, cx, cy, r, c, col) {
   g.save();
+  const lw = Math.max(1.1, r * 0.055);
   if (c === 0) { // 長兔耳
     for (const sx of [-1, 1]) {
       g.save(); g.translate(cx + sx * r * 0.42, cy - r * 0.62); g.rotate(sx * 0.22);
-      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = r * 0.07;
-      g.beginPath(); g.ellipse(0, 0, r * 0.21, r * 0.46, 0, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = lw;
+      g.beginPath(); g.ellipse(0, 0, r * 0.22, r * 0.47, 0, 0, TAU); g.fill(); g.stroke();
       g.fillStyle = col.light;
-      g.beginPath(); g.ellipse(0, r * 0.04, r * 0.11, r * 0.28, 0, 0, TAU); g.fill();
+      g.beginPath(); g.ellipse(0, r * 0.04, r * 0.12, r * 0.29, 0, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.72)';
+      g.beginPath(); g.ellipse(-r * 0.05, -r * 0.18, r * 0.05, r * 0.12, -0.2, 0, TAU); g.fill();
       g.restore();
     }
   } else if (c === 1) { // 尖貓耳
     for (const sx of [-1, 1]) {
-      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = r * 0.07;
+      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = lw;
       g.beginPath();
       g.moveTo(cx + sx * r * 0.22, cy - r * 0.62);
       g.quadraticCurveTo(cx + sx * r * 0.64, cy - r * 1.05, cx + sx * r * 0.74, cy - r * 0.34);
@@ -122,27 +125,38 @@ function drawPalEars(g, cx, cy, r, c, col) {
       g.lineTo(cx + sx * r * 0.6, cy - r * 0.82);
       g.lineTo(cx + sx * r * 0.62, cy - r * 0.44);
       g.closePath(); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.68)';
+      g.beginPath(); g.arc(cx + sx * r * 0.52, cy - r * 0.72, r * 0.055, 0, TAU); g.fill();
     }
   } else if (c === 2) { // 小雞羽冠
-    g.fillStyle = col.light; g.strokeStyle = col.rim; g.lineWidth = r * 0.06;
+    g.fillStyle = col.light; g.strokeStyle = col.rim; g.lineWidth = lw * 0.9;
     g.beginPath(); g.ellipse(cx - r * 0.08, cy - r * 0.82, r * 0.14, r * 0.22, -0.35, 0, TAU); g.fill(); g.stroke();
     g.beginPath(); g.ellipse(cx + r * 0.12, cy - r * 0.8, r * 0.12, r * 0.18, 0.3, 0, TAU); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.78)';
+    g.beginPath(); g.arc(cx - r * 0.11, cy - r * 0.88, r * 0.05, 0, TAU); g.fill();
   } else if (c === 3) { // 青蛙大鼓眼窩隆起
     for (const sx of [-1, 1]) {
-      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = r * 0.07;
+      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = lw;
       g.beginPath(); g.arc(cx + sx * r * 0.44, cy - r * 0.54, r * 0.28, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.52)';
+      g.beginPath(); g.arc(cx + sx * r * 0.36, cy - r * 0.68, r * 0.07, 0, TAU); g.fill();
     }
   } else if (c === 4) { // 藍莓鯨小水花噴泉
-    g.fillStyle = '#dff5ff'; g.strokeStyle = col.rim; g.lineWidth = r * 0.05;
+    g.fillStyle = '#dff8ff'; g.strokeStyle = col.rim; g.lineWidth = lw * 0.85;
     for (const sx of [-1, 1]) {
       g.beginPath(); g.ellipse(cx + sx * r * 0.16, cy - r * 0.85, r * 0.12, r * 0.22, sx * 0.45, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.85)';
+      g.beginPath(); g.arc(cx + sx * r * 0.14, cy - r * 0.91, r * 0.045, 0, TAU); g.fill();
+      g.fillStyle = '#dff8ff';
     }
   } else { // 小熊圓耳
     for (const sx of [-1, 1]) {
-      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = r * 0.07;
+      g.fillStyle = col.base; g.strokeStyle = col.rim; g.lineWidth = lw;
       g.beginPath(); g.arc(cx + sx * r * 0.58, cy - r * 0.56, r * 0.27, 0, TAU); g.fill(); g.stroke();
       g.fillStyle = col.light;
       g.beginPath(); g.arc(cx + sx * r * 0.58, cy - r * 0.56, r * 0.14, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.72)';
+      g.beginPath(); g.arc(cx + sx * r * 0.51, cy - r * 0.67, r * 0.055, 0, TAU); g.fill();
     }
   }
   g.restore();
@@ -152,29 +166,37 @@ function drawPalFace(g, cx, cy, r, c) {
   g.save();
   const eyeY = c === 3 ? cy - r * 0.54 : cy + r * 0.02;
   const eyeX = c === 3 ? r * 0.44 : r * 0.34;
-  const eyeR = c === 3 ? r * 0.15 : r * 0.115;
+  const eyeR = c === 3 ? r * 0.155 : r * 0.125;
 
   // 青蛙眼白底
   if (c === 3) {
     g.fillStyle = '#fff';
     g.beginPath(); g.arc(cx - eyeX, eyeY, eyeR * 1.25, 0, TAU); g.arc(cx + eyeX, eyeY, eyeR * 1.25, 0, TAU); g.fill();
   }
-  // 亮晶晶豆豆眼
-  g.fillStyle = '#2d0e28';
+  // 亮晶晶水汪汪豆豆眼（雙高光眼神點）
+  g.fillStyle = '#2d0c28';
   g.beginPath(); g.arc(cx - eyeX, eyeY, eyeR, 0, TAU); g.arc(cx + eyeX, eyeY, eyeR, 0, TAU); g.fill();
   g.fillStyle = '#fff';
   g.beginPath();
-  g.arc(cx - eyeX - eyeR * 0.32, eyeY - eyeR * 0.36, eyeR * 0.38, 0, TAU);
-  g.arc(cx + eyeX - eyeR * 0.32, eyeY - eyeR * 0.36, eyeR * 0.38, 0, TAU);
+  g.arc(cx - eyeX - eyeR * 0.32, eyeY - eyeR * 0.35, eyeR * 0.42, 0, TAU);
+  g.arc(cx + eyeX - eyeR * 0.32, eyeY - eyeR * 0.35, eyeR * 0.42, 0, TAU);
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.82)';
+  g.beginPath();
+  g.arc(cx - eyeX + eyeR * 0.30, eyeY + eyeR * 0.32, eyeR * 0.18, 0, TAU);
+  g.arc(cx + eyeX + eyeR * 0.30, eyeY + eyeR * 0.32, eyeR * 0.18, 0, TAU);
   g.fill();
 
-  // 萌系粉嫩腮紅
-  g.fillStyle = 'rgba(255,120,165,0.48)';
+  // 柔霧暈染粉嫩腮紅（徑向漸層）
   const blushY = c === 3 ? cy + r * 0.08 : cy + r * 0.22;
-  g.beginPath();
-  g.ellipse(cx - r * 0.52, blushY, r * 0.15, r * 0.09, 0, 0, TAU);
-  g.ellipse(cx + r * 0.52, blushY, r * 0.15, r * 0.09, 0, 0, TAU);
-  g.fill();
+  for (const sx of [-1, 1]) {
+    const bx = cx + sx * r * 0.50;
+    const bg = g.createRadialGradient(bx, blushY, 0, bx, blushY, r * 0.21);
+    bg.addColorStop(0, 'rgba(255,95,155,0.52)');
+    bg.addColorStop(1, 'rgba(255,95,155,0)');
+    g.fillStyle = bg;
+    g.beginPath(); g.arc(bx, blushY, r * 0.21, 0, TAU); g.fill();
+  }
 
   // 嘴巴 / 鼻子特色
   g.strokeStyle = '#3b142c'; g.lineWidth = Math.max(1.5, r * 0.065); g.lineCap = 'round';
@@ -269,38 +291,58 @@ export function drawPalTile(g, cx, cy, r, c, k) {
 
   drawPalEars(g, cx, cy, r, c, col);
 
-  // 3D 果凍透亮本體
+  // 3D 透亮果汁軟糖本體（彩色軟陰影 + 多層糖漿漸層）
   g.save();
-  g.shadowColor = 'rgba(20,5,32,0.32)'; g.shadowBlur = r * 0.22; g.shadowOffsetY = r * 0.12;
+  g.shadowColor = col.dark; g.shadowBlur = r * 0.28; g.shadowOffsetY = r * 0.14;
   drawPalBodyPath(g, cx, cy, r, c);
-  const rg = g.createRadialGradient(cx - r * 0.28, cy - r * 0.34, r * 0.08, cx, cy + r * 0.1, r * 1.12);
-  rg.addColorStop(0, col.light); rg.addColorStop(0.45, col.base); rg.addColorStop(1, col.dark);
+  const rg = g.createRadialGradient(cx - r * 0.26, cy - r * 0.34, r * 0.04, cx, cy + r * 0.08, r * 1.15);
+  rg.addColorStop(0, '#FFFFFF');
+  rg.addColorStop(0.14, col.light);
+  rg.addColorStop(0.55, col.base);
+  rg.addColorStop(1, col.dark);
   g.fillStyle = rg; g.fill();
   g.restore();
 
-  // 果凍頂部高光 + 底部反光
+  // 透光果肉次表面散射 + 內緣亮環 + 雙層糖釉玻璃高光
   g.save();
   drawPalBodyPath(g, cx, cy, r, c); g.clip();
+
+  // 底部透光果汁反光（讓果凍看起來像光線穿透過去）
+  const sss = g.createRadialGradient(cx, cy + r * 0.68, r * 0.05, cx, cy + r * 0.58, r * 0.72);
+  sss.addColorStop(0, col.glow || col.light);
+  sss.addColorStop(1, 'rgba(255,255,255,0)');
+  g.globalAlpha = 0.62;
+  g.fillStyle = sss;
+  g.beginPath(); g.ellipse(cx, cy + r * 0.56, r * 0.72, r * 0.42, 0, 0, TAU); g.fill();
+  g.globalAlpha = 1;
+
+  // 內側柔白半透明果凍邊
+  drawPalBodyPath(g, cx, cy, r, c);
+  g.strokeStyle = 'rgba(255,255,255,0.38)';
+  g.lineWidth = Math.max(1.8, r * 0.11);
+  g.stroke();
+
   // 條紋特殊糖紋理
   if (k === K.SH || k === K.SV) {
-    g.fillStyle = 'rgba(255,255,255,0.68)';
+    g.fillStyle = 'rgba(255,255,255,0.72)';
     for (let s = -2; s <= 2; s += 2) {
       if (k === K.SH) g.fillRect(cx - r, cy + s * r * 0.28 - r * 0.09, r * 2, r * 0.18);
       else g.fillRect(cx + s * r * 0.28 - r * 0.09, cy - r, r * 0.18, r * 2);
     }
   }
-  // 頂部透亮果凍高光彎月
-  g.fillStyle = 'rgba(255,255,255,0.48)';
-  g.beginPath(); g.ellipse(cx - r * 0.2, cy - r * 0.36, r * 0.44, r * 0.22, -0.35, 0, TAU); g.fill();
-  // 底部反光
-  g.fillStyle = 'rgba(255,255,255,0.20)';
-  g.beginPath(); g.ellipse(cx, cy + r * 0.62, r * 0.52, r * 0.14, 0, 0, TAU); g.fill();
+  // 雙層玻璃糖釉高光（大彎月糖光 + 銳利圓點閃光）
+  g.fillStyle = 'rgba(255,255,255,0.82)';
+  g.beginPath(); g.ellipse(cx - r * 0.24, cy - r * 0.40, r * 0.36, r * 0.16, -0.42, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.95)';
+  g.beginPath(); g.arc(cx + r * 0.22, cy - r * 0.46, r * 0.095, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.32)';
+  g.beginPath(); g.ellipse(cx, cy + r * 0.66, r * 0.48, r * 0.11, 0, 0, TAU); g.fill();
   g.restore();
 
-  // 外輪廓描邊
+  // 柔和透明果凍外輪廓（去除厚重貼紙感）
   g.save();
   drawPalBodyPath(g, cx, cy, r, c);
-  g.strokeStyle = col.rim; g.lineWidth = Math.max(1.5, r * 0.07); g.stroke();
+  g.strokeStyle = col.rim; g.lineWidth = Math.max(1.2, r * 0.052); g.stroke();
   g.restore();
 
   // 可愛動物表情
