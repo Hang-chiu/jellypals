@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   W, H, N, K, idx, createGame, findGroups, listMoves, findHint,
   trySwap, useHammer, usePalSmash, boosterShuffle, addMoves, sugarCrush, goalState, isWon,
@@ -304,6 +307,38 @@ for (let lv = 1; lv <= TOTAL_LEVELS; lv++) {
 
   const caption = buildShareCaption({ level: 7, stars: 3, score: 45678, daily: true });
   assert.ok(caption.includes('第 7 關') && caption.includes('每日挑戰') && caption.includes('jellypals'));
+}
+
+// 12. Themed feature SFX files, audio hooks, and service-worker precache
+{
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const files = [
+    'sfx_pal_ready.mp3',
+    'sfx_last_moves.mp3',
+    'sfx_queue.mp3',
+    'sfx_daily_claim.mp3',
+    'sfx_share.mp3',
+  ];
+  for (const name of files) {
+    assert.ok(existsSync(join(root, 'audio', name)), `missing audio/${name}`);
+  }
+  const audioSrc = readFileSync(join(root, 'src/audio.js'), 'utf8');
+  const mainSrc = readFileSync(join(root, 'src/main.js'), 'utf8');
+  const swSrc = readFileSync(join(root, 'sw.js'), 'utf8');
+  assert.match(audioSrc, /palReady: 'audio\/sfx_pal_ready\.mp3'/);
+  assert.match(audioSrc, /lastMoves: 'audio\/sfx_last_moves\.mp3'/);
+  assert.match(audioSrc, /queue: 'audio\/sfx_queue\.mp3'/);
+  assert.match(audioSrc, /dailyClaim: 'audio\/sfx_daily_claim\.mp3'/);
+  assert.match(audioSrc, /share: 'audio\/sfx_share\.mp3'/);
+  assert.match(mainSrc, /sfxPalReady\(\)/);
+  assert.match(mainSrc, /sfxLastMoves\(\)/);
+  assert.match(mainSrc, /sfxQueue\(\)/);
+  assert.match(mainSrc, /sfxDailyClaim\(\)/);
+  assert.match(mainSrc, /sfxShare\(\)/);
+  assert.match(swSrc, /jellypals-v11/);
+  for (const name of files) {
+    assert.ok(swSrc.includes(`./audio/${name}`), `service worker missing ${name}`);
+  }
 }
 
 console.log('[PASS] All Jelly Pals engine, booster, Sugar Crush & 200-level tests passed!');

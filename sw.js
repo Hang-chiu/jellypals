@@ -1,5 +1,5 @@
 // 《果凍萌寵 Jelly Pals》Service Worker (network-first)
-const CACHE = 'jellypals-v10';
+const CACHE = 'jellypals-v11';
 const ASSETS = [
   './',
   './index.html',
@@ -45,6 +45,11 @@ const ASSETS = [
   './audio/sfx_firework.mp3',
   './audio/sfx_win.mp3',
   './audio/sfx_lose.mp3',
+  './audio/sfx_pal_ready.mp3',
+  './audio/sfx_last_moves.mp3',
+  './audio/sfx_queue.mp3',
+  './audio/sfx_daily_claim.mp3',
+  './audio/sfx_share.mp3',
 ];
 
 self.addEventListener('install', (e) => {

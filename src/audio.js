@@ -34,6 +34,11 @@ const SFX_FILES = {
   firework: 'audio/sfx_firework.mp3',
   win: 'audio/sfx_win.mp3',
   lose: 'audio/sfx_lose.mp3',
+  palReady: 'audio/sfx_pal_ready.mp3',
+  lastMoves: 'audio/sfx_last_moves.mp3',
+  queue: 'audio/sfx_queue.mp3',
+  dailyClaim: 'audio/sfx_daily_claim.mp3',
+  share: 'audio/sfx_share.mp3',
 };
 const POP_SCALE = [523.25, 587.33, 659.25, 783.99, 880, 987.77, 1046.5, 1174.66, 1318.51, 1479.98, 1567.98, 1760];
 const GRAINS = [1, 1.122, 1.26, 1.335, 1.498, 1.682, 1.888, 2.0];
@@ -65,6 +70,20 @@ const bgm = {
 const vo = { buffers: {}, fetching: {}, active: null, lastTier: 0, lastAt: -9999, duckMs: 0, duckGain: 1 };
 const sfx = { buffers: {}, fetching: {} };
 let lastLandAt = -9999;
+const sfxLog = [];
+
+const THEMED_SFX = new Set(['palReady', 'lastMoves', 'queue', 'dailyClaim', 'share']);
+
+function noteSfx(key, played) {
+  sfxLog.push({ key, played: !!played, t: Date.now() });
+  if (sfxLog.length > 120) sfxLog.shift();
+  if (played && THEMED_SFX.has(key) && typeof console !== 'undefined') {
+    try { console.info('[sfx]', key); } catch {}
+  }
+}
+
+export function getSfxLog() { return sfxLog.slice(); }
+export function isSfxLoaded(key) { return !!sfx.buffers[key]; }
 
 export function unlockAudio() {
   if (!AC && typeof window !== 'undefined') {
@@ -159,6 +178,7 @@ function playSample(key, { gain = 0.5, rate = 1, delay = 0 } = {}) {
     src.connect(g);
     g.connect(master);
     src.start(AC.currentTime + Math.max(0, delay) / 1000);
+    noteSfx(key, true);
     return true;
   } catch { return false; }
 }
@@ -331,6 +351,28 @@ export function sfxWin() {
 export function sfxLose() {
   if (playSample('lose', { gain: 0.52, rate: 1 })) return;
   tone({ type: 'sawtooth', freq: 320, glideTo: 115, decay: 520, dur: 600, gain: 0.2, filter: { type: 'lowpass', freq: 1200 } });
+}
+export function sfxPalReady() {
+  if (playSample('palReady', { gain: 0.50, rate: 1 })) return;
+  [659.25, 880, 1174.66].forEach((f, idx) => tone({ type: 'triangle', freq: f, decay: 80, dur: 110, gain: 0.12, delay: idx * 42 }));
+}
+export function sfxLastMoves() {
+  if (playSample('lastMoves', { gain: 0.48, rate: 1 })) return;
+  tone({ type: 'triangle', freq: 740, glideTo: 520, decay: 90, dur: 120, gain: 0.14 });
+  tone({ type: 'sine', freq: 520, glideTo: 390, decay: 110, dur: 140, gain: 0.10, delay: 70 });
+}
+export function sfxQueue() {
+  if (playSample('queue', { gain: 0.46, rate: 1 })) return;
+  tone({ type: 'sine', freq: 620, glideTo: 880, decay: 40, dur: 55, gain: 0.14 });
+}
+export function sfxDailyClaim() {
+  if (playSample('dailyClaim', { gain: 0.52, rate: 1 })) return;
+  [523.25, 659.25, 783.99].forEach((f, idx) => tone({ type: 'triangle', freq: f, decay: 90, dur: 120, gain: 0.13, delay: idx * 48 }));
+}
+export function sfxShare() {
+  if (playSample('share', { gain: 0.48, rate: 1 })) return;
+  tone({ type: 'sine', freq: 480, glideTo: 960, decay: 70, dur: 90, gain: 0.13 });
+  noise({ dur: 80, type: 'highpass', freq: 2400, gain: 0.08, delay: 20 });
 }
 // iOS Safari 17.4+ Taptic Engine 後備橋接（無 navigator.vibrate 時以隱藏 switch 觸發微震）
 let iosSwitchLabel = null;
