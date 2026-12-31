@@ -71,18 +71,21 @@ const vo = { buffers: {}, fetching: {}, active: null, lastTier: 0, lastAt: -9999
 const sfx = { buffers: {}, fetching: {} };
 let lastLandAt = -9999;
 const sfxLog = [];
+const themedSfxLog = [];
 
 const THEMED_SFX = new Set(['palReady', 'lastMoves', 'queue', 'dailyClaim', 'share']);
 
 function noteSfx(key, played) {
-  sfxLog.push({ key, played: !!played, t: Date.now() });
+  const entry = { key, played: !!played, t: Date.now() };
+  sfxLog.push(entry);
   if (sfxLog.length > 120) sfxLog.shift();
+  if (THEMED_SFX.has(key)) themedSfxLog.push(entry);
   if (played && THEMED_SFX.has(key) && typeof console !== 'undefined') {
     try { console.info('[sfx]', key); } catch {}
   }
 }
 
-export function getSfxLog() { return sfxLog.slice(); }
+export function getSfxLog() { return themedSfxLog.slice(); }
 export function isSfxLoaded(key) { return !!sfx.buffers[key]; }
 
 export function unlockAudio() {
