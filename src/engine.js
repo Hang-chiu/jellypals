@@ -47,7 +47,7 @@ export function createGame(cfg, seed = 1, opts = {}) {
     ingrToSpawn: 0, ingrCollected: 0, ingrMax: cfg.ingrMax || 2, chocoHit: false,
     goals: cfg.goals.map((g) => ({ ...g })), init: {},
     rainbowCharge: 0, rainbowMax: 6,
-    palCharge: 0, palMax: 28, palReady: false,
+    palCharge: 0, palMax: 30, palReady: false, palSmashesUsed: 0, palSmashCap: 2,
     chainRewardsLeft: 1,
     failStreak: opts.failStreak || 0, softRescueUsed: false,
     superBall: !!opts.superBall,
@@ -92,7 +92,39 @@ export function createGame(cfg, seed = 1, opts = {}) {
     if (i1 >= 0 || i2 >= 0) s.bossGifted = true;
   }
   s.init = { jelly: sumArr(s.jelly), frost: sumArr(s.frost), lock: sumArr(s.lock), choco: sumArr(s.choco) };
+  if ((cfg.id || 0) > 0 && (cfg.id || 0) <= 3 && !opts.noOpeningHook) plantOpeningHook(s);
   return s;
+}
+
+/** 前三關保證開局就能一步做出 4 連條紋，讓第一分鐘出現大場面。 */
+export function plantOpeningHook(s) {
+  const r = 5, c = 3;
+  const a = idx(r, c), b = idx(r, c + 1), d = idx(r, c + 2), e = idx(r, c + 3);
+  const donor = idx(r + 1, c + 2);
+  if (![a, b, d, e, donor].every((i) => s.mask[i] && cellOpen(s, i))) return false;
+  const backup = [a, b, d, e, donor].map((i) => (s.tiles[i] ? { ...s.tiles[i] } : null));
+  const colorA = 0, colorB = Math.min(1, (s.colors || 5) - 1);
+  const setN = (i, col) => {
+    if (s.tiles[i] && s.tiles[i].k === K.NORMAL) s.tiles[i].c = col;
+    else s.tiles[i] = newTile(s, col, K.NORMAL);
+  };
+  setN(a, colorA); setN(b, colorA); setN(d, colorB); setN(e, colorA); setN(donor, colorA);
+  // 清掉可能被改色波及的鄰格同色，避免開局已成連線
+  for (const i of [idx(r, c - 1), idx(r, c + 4), idx(r - 1, c), idx(r - 1, c + 1), idx(r - 1, c + 3), idx(r + 1, c), idx(r + 1, c + 1), idx(r + 1, c + 3)]) {
+    if (i < 0 || i >= N || !s.tiles[i] || s.tiles[i].k !== K.NORMAL) continue;
+    if (s.tiles[i].c === colorA) s.tiles[i].c = (colorA + 2) % Math.max(2, s.colors);
+  }
+  if (findGroups(s).length || !listMoves(s).some((m) => (m[0] === d && m[1] === donor) || (m[0] === donor && m[1] === d))) {
+    [a, b, d, e, donor].forEach((i, k) => { s.tiles[i] = backup[k]; });
+    return false;
+  }
+  s.openingHook = [donor, d];
+  return true;
+}
+
+export function palChargeGain(clearedTotal) {
+  if (clearedTotal <= 0) return 0;
+  return Math.min(3, Math.max(1, Math.round(clearedTotal / 4)));
 }
 
 function fillInitial(s) {
@@ -690,8 +722,8 @@ export function trySwap(s, a, b, opts = {}) {
     }
     if (p.hits) clearedTotal += p.hits.jelly.length + p.hits.frost.length + p.hits.lock.length + p.hits.choco.length;
   }
-  if (clearedTotal > 0 && !s.palReady) {
-    s.palCharge = Math.min(s.palMax, s.palCharge + clearedTotal);
+  if (clearedTotal > 0 && !s.palReady && (s.palSmashesUsed || 0) < (s.palSmashCap || 2)) {
+    s.palCharge = Math.min(s.palMax, s.palCharge + palChargeGain(clearedTotal));
     if (s.palCharge >= s.palMax) s.palReady = true;
   }
   if (!isWon(s)) {
@@ -737,6 +769,7 @@ export function usePalSmash(s, i) {
   if (!res || !res.ok) return null;
   s.palReady = false;
   s.palCharge = 0;
+  s.palSmashesUsed = (s.palSmashesUsed || 0) + 1;
   res.palSmash = true;
   return res;
 }

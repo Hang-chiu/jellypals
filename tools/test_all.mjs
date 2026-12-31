@@ -2,8 +2,14 @@ import assert from 'node:assert/strict';
 import {
   W, H, N, K, idx, createGame, findGroups, listMoves, findHint,
   trySwap, useHammer, usePalSmash, boosterShuffle, addMoves, sugarCrush, goalState, isWon,
+  palChargeGain,
 } from '../src/engine.js';
-import { TOTAL_LEVELS, getLevel, getStageTheme } from '../src/levels.js';
+import { TOTAL_LEVELS, getLevel, getStageTheme, rebalanceStars } from '../src/levels.js';
+import {
+  resetDailyForTest, loadDaily, recordDailyProgress, claimDailyMission, claimDailyChallengeReward,
+  dailyChallengeLevel, todayKey, DAILY_MISSIONS,
+} from '../src/daily.js';
+import { buildShareCaption } from '../src/share.js';
 import {
   resetSocialForTest, updateProfile, spendHeart, addHearts, regenHearts,
   HEART_REGEN_MS, getWeeklyLeaderboard, getOverallLeaderboard, getLevelRanking,
@@ -163,6 +169,7 @@ function fillSafeBoard(s) {
   assert.ok(pr && pr.ok && pr.palSmash, 'usePalSmash executes when ready');
   assert.equal(sp.palReady, false, 'usePalSmash resets charge');
   assert.equal(sp.palCharge, 0);
+  assert.equal(sp.palSmashesUsed, 1, 'Pal Smash increments per-level cast count');
 
   // SuperBall 2-color wipe
   const ss = createGame(blankCfg(), 14, { superBall: true });
@@ -249,6 +256,54 @@ for (let lv = 1; lv <= TOTAL_LEVELS; lv++) {
   const cfg = getLevel(lv);
   assert.equal(cfg.layout.length, N);
   assert.ok(getStageTheme(lv).name.length > 0);
+  assert.ok(cfg.stars[0] < cfg.stars[1] && cfg.stars[1] < cfg.stars[2], `Level ${lv} stars ascend`);
+}
+
+// 11. Hit-game tuning: Pal Smash pace, honest stars, opening hook, daily loop, share caption
+{
+  assert.equal(palChargeGain(0), 0);
+  assert.ok(palChargeGain(3) <= 2, 'small match charges slowly');
+  assert.ok(palChargeGain(30) <= 3, 'Pal Smash charge is capped per move');
+
+  const slow = createGame(blankCfg({ moves: 12 }), 21);
+  fillSafeBoard(slow);
+  slow.tiles[idx(2, 0)].c = 4; slow.tiles[idx(2, 1)].c = 4; slow.tiles[idx(2, 2)].c = 3; slow.tiles[idx(2, 3)].c = 4;
+  const one = trySwap(slow, idx(2, 2), idx(2, 3));
+  assert.ok(one.ok);
+  assert.ok(slow.palCharge < slow.palMax, 'one ordinary match cannot fill Pal Smash');
+  assert.equal(slow.palReady, false);
+
+  const lv1 = getLevel(1);
+  assert.equal(lv1.stars[0], lv1.goals[0].n, 'score-goal 1★ equals the clear score');
+  const honest = rebalanceStars({ goals: [{ t: 'color', n: 20 }], stars: [34100, 52800, 70500] });
+  assert.ok(honest[0] < 34100, 'non-score 1★ is lowered toward typical win scores');
+
+  const hook = createGame(getLevel(1), 3);
+  assert.ok(hook.openingHook && hook.openingHook.length === 2, 'Level 1 plants an opening 4-match hook');
+  const hooked = trySwap(hook, hook.openingHook[0], hook.openingHook[1]);
+  assert.ok(hooked.ok);
+  const spawned = hooked.phases.flatMap((p) => p.spawned || []);
+  assert.ok(spawned.some((sp) => sp.k === 1 || sp.k === 2), 'opening hook creates a striped pal');
+
+  const t0 = new Date(2026, 11, 31, 12, 0, 0).getTime();
+  resetDailyForTest(t0);
+  const dailySave = { boosters: { hammer: 1, freeswap: 1, shuffle: 1, addmoves: 1 } };
+  assert.equal(todayKey(t0), '2026-12-31');
+  assert.ok(dailyChallengeLevel(12, t0) >= 1 && dailyChallengeLevel(12, t0) <= 12);
+  recordDailyProgress({ win: true, stars: 2, specials: 2, dailyChallenge: true, score: 22000 }, t0);
+  assert.equal(claimDailyMission('win1', dailySave, t0).ok, true);
+  assert.equal(claimDailyMission('special2', dailySave, t0).ok, true);
+  assert.equal(claimDailyMission('star2', dailySave, t0).ok, true);
+  assert.equal(claimDailyChallengeReward(dailySave, t0).ok, true);
+  assert.equal(claimDailyChallengeReward(dailySave, t0).ok, false, 'daily challenge reward is once per day');
+  const nextDay = t0 + 86400000;
+  const rolled = loadDaily(nextDay);
+  assert.equal(rolled.challengeCleared, false);
+  assert.equal(rolled.streak, 1, 'streak carries into the next calendar day');
+  assert.equal(DAILY_MISSIONS.length, 3);
+
+  const caption = buildShareCaption({ level: 7, stars: 3, score: 45678, daily: true });
+  assert.ok(caption.includes('第 7 關') && caption.includes('每日挑戰') && caption.includes('jellypals'));
 }
 
 console.log('[PASS] All Jelly Pals engine, booster, Sugar Crush & 200-level tests passed!');

@@ -19,14 +19,14 @@
     .jp-modal { width: 100%; max-width: 430px; max-height: 86vh; display: flex; flex-direction: column; border-radius: 24px; background: linear-gradient(180deg, rgba(78, 28, 114, 0.97), rgba(38, 12, 62, 0.98)); border: 1.5px solid rgba(255, 224, 150, 0.42); box-shadow: 0 20px 56px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.25); overflow: hidden; }
     .jp-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.14); }
     .jp-title { font-size: 19px; font-weight: 800; color: #ffe98a; letter-spacing: 0.5px; }
-    .jp-close { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
+    .jp-close { width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
     .jp-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 10px 12px; background: rgba(20, 6, 34, 0.45); }
-    .jp-tab { position: relative; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: #e8d2ff; border-radius: 14px; padding: 8px 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform 0.1s; }
+    .jp-tab { position: relative; min-height: 44px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: #e8d2ff; border-radius: 14px; padding: 10px 4px; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform 0.1s; }
     .jp-tab.active { background: linear-gradient(180deg, #ff9cd0, #ff4384); color: #fff; border-color: #fff; box-shadow: 0 4px 14px rgba(255, 67, 132, 0.45); }
     .jp-badge { position: absolute; top: -5px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #ff2e5f; border: 1.5px solid #fff; color: #fff; font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
     .jp-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px 16px; touch-action: pan-y; }
     .jp-seg { display: flex; gap: 6px; margin-bottom: 10px; }
-    .jp-seg button { flex: 1; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.09); color: #f2dcff; border-radius: 11px; padding: 6px 4px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .jp-seg button { flex: 1; min-height: 44px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.09); color: #f2dcff; border-radius: 11px; padding: 10px 4px; font-size: 12px; font-weight: 700; cursor: pointer; }
     .jp-seg button.active { background: linear-gradient(180deg, #72dcff, #3184e0); color: #fff; border-color: #fff; }
     .jp-card { display: flex; align-items: center; gap: 10px; padding: 10px 11px; margin-bottom: 8px; border-radius: 14px; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14); }
     .jp-card.me { background: linear-gradient(90deg, rgba(255, 198, 92, 0.28), rgba(255, 92, 162, 0.24)); border-color: rgba(255, 224, 128, 0.72); }
@@ -37,7 +37,7 @@
     .jp-name { font-size: 13.5px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .jp-sub { font-size: 11px; color: #e2c9ff; margin-top: 2px; }
     .jp-score { font-size: 13px; font-weight: 800; color: #ffe47a; text-align: right; flex-shrink: 0; }
-    .jp-btn { border: 1px solid rgba(255, 255, 255, 0.45); background: linear-gradient(180deg, #ff98c8, #ff4384); color: #fff; border-radius: 12px; padding: 7px 10px; font-size: 11.5px; font-weight: 800; cursor: pointer; flex-shrink: 0; white-space: nowrap; }
+    .jp-btn { min-height: 44px; border: 1px solid rgba(255, 255, 255, 0.45); background: linear-gradient(180deg, #ff98c8, #ff4384); color: #fff; border-radius: 12px; padding: 10px 12px; font-size: 12.5px; font-weight: 800; cursor: pointer; flex-shrink: 0; white-space: nowrap; }
     .jp-btn.gold { background: linear-gradient(180deg, #ffe682, #ff9d2e); color: #471d00; border-color: #fff; }
     .jp-btn.blue { background: linear-gradient(180deg, #72dcff, #3184e0); color: #fff; }
     .jp-btn.ghost { background: rgba(255, 255, 255, 0.14); color: #fff; }
