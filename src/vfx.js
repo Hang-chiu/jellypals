@@ -126,8 +126,8 @@ export function createVFX(palette) {
     flyers.push({ sx, sy, ex, ey, cx: lerp(sx, ex, 0.5) + (sx < ex ? -26 : 26), cy: Math.min(sy, ey) - 34, t: 0, dur: 380, color, tag });
   }
 
-  function showBanner(word, sub, color, depth = 3, dur = 1000) {
-    banner = { word, sub, color, depth, t: 0, dur };
+  function showBanner(word, sub, color, depth = 3, dur = 1000, y = null) {
+    banner = { word, sub, color, depth, t: 0, dur, y };
   }
 
   function showToast(txt, dur = 1200) { toast = { txt, t: 0, dur }; }
@@ -339,8 +339,9 @@ export function createVFX(palette) {
       else if (t < hold) { sc = 1.2 - 0.2 * ((t - 240) / Math.max(1, hold - 240)); }
       else { const k = (t - hold) / Math.max(1, dur - hold); sc = 1 + k * 0.25; a = 1 - k; }
       g.save(); g.globalAlpha = clamp01(a);
-      g.translate(W / 2, H * 0.33); g.rotate(-0.06); g.scale(sc, sc);
-      const fs = banner.word.length >= 6 ? 34 : 46;
+      const bannerY = banner.y != null ? banner.y : H * 0.33;
+      g.translate(W / 2, bannerY); g.rotate(-0.06); g.scale(sc, sc);
+      const fs = (banner.word.length >= 6 ? 34 : 46) + Math.min(10, Math.max(0, (banner.depth || 3) - 3) * 3);
       g.font = `bold ${fs}px -apple-system, system-ui, 'PingFang TC', sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.shadowColor = 'rgba(40,10,55,0.65)'; g.shadowBlur = 14; g.shadowOffsetY = 3;

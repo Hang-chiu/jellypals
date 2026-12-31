@@ -89,8 +89,8 @@ export function shapeGrid(name) {
 const SHAPE_NAMES = ['full', 'corners', 'diamond', 'cross', 'u_cut', 'bridge', 'frame', 'heart', 'twin', 'hourglass', 'octagon', 'crown'];
 
 const MILESTONE_TIPS = {
-  1:  '歡迎來到果凍萌寵！4 連消造條紋、T/L 形造包裝、5 連造彩虹球！',
-  3:  '紫色果凍層：在果凍上方消除或炸裂，把果凍全部清光！',
+  1:  '滑動相鄰萌寵，排出 4 連就能做出條紋！',
+  3:  '在果凍上消除，把紫色果凍清光！',
   11: '鮮奶油糖霜登場：在糖霜旁消除即可一層層剝落，小心它會擋住糖果喔！',
   21: '掉落櫻桃關：把櫻桃送到棋盤最底端的綠色箭頭出口！',
   25: '新解鎖！湊出 2×2 四格方塊可生成「果凍魚」，自動飛擊關鍵目標！',
@@ -300,11 +300,22 @@ export function buildBaseLevel(id) {
   };
 }
 
+/** 讓 1★ 對齊「過關當下」的典型分數，2★/3★ 留給剩餘步數與甜蜜狂歡。 */
+export function rebalanceStars(cfg) {
+  const raw = Array.isArray(cfg.stars) ? cfg.stars : [1000, 2000, 3000];
+  const goal = (cfg.goals && cfg.goals[0]) || { t: 'score', n: raw[0] };
+  let one;
+  if (goal.t === 'score') one = Math.max(1000, goal.n | 0);
+  else one = Math.max(8000, Math.round((raw[0] || 10000) * 0.50));
+  const two = Math.round(one * 1.82);
+  const three = Math.round(one * 2.78);
+  return [one, Math.max(two, one + 500), Math.max(three, two + 500)];
+}
+
 export function getLevel(id) {
   const base = buildBaseLevel(id);
   const tuned = TUNED_LEVELS[base.id];
-  if (!tuned) return base;
-  return {
+  const merged = !tuned ? { ...base } : {
     ...base,
     layout: tuned.layout ?? base.layout,
     colors: tuned.colors ?? base.colors,
@@ -312,4 +323,9 @@ export function getLevel(id) {
     goals: tuned.goals ? tuned.goals.map((g) => ({ ...g })) : base.goals,
     stars: tuned.stars ? [...tuned.stars] : base.stars,
   };
+  merged.stars = rebalanceStars(merged);
+  // 萌寵重擊改為慢充後，魔王／高難關不再被連續重擊削平，略收步數維持張力。
+  if (merged.id === 20) merged.moves = Math.min(merged.moves, 28);
+  if (merged.id === 25) merged.moves = Math.min(merged.moves, 16);
+  return merged;
 }
