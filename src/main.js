@@ -17,6 +17,8 @@ import {
   sfxTap, sfxInvalid, sfxPop, sfxStriped, sfxWrapped, sfxBomb, sfxZap,
   sfxFishSwim, sfxJelly, sfxFrost, sfxChoco, sfxSpecialCreate, sfxStarEarn,
   sfxFirework, sfxCandyLand, sfxWin, sfxLose,
+  sfxPalReady, sfxLastMoves, sfxQueue, sfxDailyClaim, sfxShare,
+  getSfxLog, isSfxLoaded,
   haptic, hapticTap, hapticSwap, hapticInvalid, hapticPop,
   hapticSpecialCreate, hapticSpecialBlast, hapticObstacle, hapticStar,
 } from './audio.js';
@@ -232,14 +234,20 @@ function autoClaimDailyRewards() {
   }
   const ch = claimDailyChallengeReward(save);
   if (ch.ok) claimedAny = true;
-  if (claimedAny) persist();
+  if (claimedAny) {
+    persist();
+    sfxDailyClaim();
+  }
 }
 
 async function shareCurrentResult() {
   const card = currentShareCard();
   try {
     const res = await shareResultCard(card);
-    if (res.ok) vfx.showToast(res.method === 'download' ? '已下載分享卡！' : '分享卡已送出！', 1400);
+    if (res.ok) {
+      sfxShare();
+      vfx.showToast(res.method === 'download' ? '已下載分享卡！' : '分享卡已送出！', 1400);
+    }
   } catch {
     vfx.showToast('分享失敗，請再試一次', 1400);
   }
@@ -503,7 +511,7 @@ async function playPhases(phases, ep) {
 function announcePalReady() {
   if (!game) return;
   if (game.palReady) {
-    if (!palReadyAnnounced) { palReadyAnnounced = true; sfxSpecialCreate(); }
+    if (!palReadyAnnounced) { palReadyAnnounced = true; sfxPalReady(); }
   } else {
     palReadyAnnounced = false;
   }
@@ -516,6 +524,7 @@ async function finishAfterMove(res, ep) {
     lastMovesWarned = game.movesLeft;
     vfx.showToast(game.movesLeft <= 3 ? `最後 ${game.movesLeft} 步！把握合體！` : `剩下 ${game.movesLeft} 步，加油！`, 1100);
     vfx.addShake(game.movesLeft <= 3 ? 8 : 4, 180);
+    sfxLastMoves();
   }
   if (res.won) {
     if (game.movesLeft > 0) {
@@ -842,6 +851,7 @@ function onMove(e) {
           if (!boosterMode) {
             queuedSwap = [downCell, target];
             vfx.pushTapRipple(p.x, p.y, '#ffe98a');
+            sfxQueue();
             hapticTap();
           }
         } else {
@@ -1719,6 +1729,7 @@ if (typeof window !== 'undefined') {
     get dailyRun() { return dailyRun; },
     get queuedSwap() { return queuedSwap; },
     get liveStars() { return liveStars; },
+    getSfxLog, isSfxLoaded,
     layout: () => ({ W, H, tile, boardPx, boardX, boardY, SAFE }),
   };
 }
